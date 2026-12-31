@@ -116,8 +116,18 @@ export function useYouTubeAudioPlayer({
   const creatingRef = useRef(false);
   const pendingVideoRef = useRef<string | null>(null);
   const activeRef = useRef(false);
+  const userPausedRef = useRef(false);
+  const resumeRetryTimerRef = useRef<number | null>(null);
+  const resumeAttemptsRef = useRef(0);
   const callbacksRef = useRef({onStateChange, onProgress, onEnded, onError});
   callbacksRef.current = {onStateChange, onProgress, onEnded, onError};
+
+  const clearResumeRetry = useCallback(() => {
+    if (resumeRetryTimerRef.current !== null) {
+      window.clearTimeout(resumeRetryTimerRef.current);
+      resumeRetryTimerRef.current = null;
+    }
+  }, []);
 
   const volumeRef = useRef({volume, muted});
   volumeRef.current = {volume, muted};
@@ -159,6 +169,7 @@ export function useYouTubeAudioPlayer({
   useEffect(() => {
     return () => {
       activeRef.current = false;
+      clearResumeRetry();
       try {
         playerRef.current?.destroy();
       } catch {
@@ -167,7 +178,7 @@ export function useYouTubeAudioPlayer({
       playerRef.current = null;
       readyRef.current = false;
     };
-  }, []);
+  }, [clearResumeRetry]);
 
   const ensurePlayer = useCallback(async (initialVideoId: string) => {
     if (playerRef.current && readyRef.current) {
@@ -239,6 +250,8 @@ export function useYouTubeAudioPlayer({
           onStateChange: (event) => {
             if (!activeRef.current) return;
             if (event.data === 1) {
+              clearResumeRetry();
+              resumeAttemptsRef.current = 0;
               try {
                 event.target.setPlaybackQuality?.('hd720');
               } catch {
@@ -246,8 +259,28 @@ export function useYouTubeAudioPlayer({
               }
               callbacksRef.current.onStateChange(true);
             } else if (event.data === 2) {
+              // If the screen locked / page went hidden and the user did not tap Pause,
+              // retry playVideo briefly in case Android WebView visibility change paused YouTube.
+              if (!userPausedRef.current && document.hidden && resumeAttemptsRef.current < 2) {
+                const attempt = resumeAttemptsRef.current + 1;
+                resumeAttemptsRef.current = attempt;
+                clearResumeRetry();
+                resumeRetryTimerRef.current = window.setTimeout(() => {
+                  resumeRetryTimerRef.current = null;
+                  if (activeRef.current && !userPausedRef.current) {
+                    try {
+                      event.target.playVideo();
+                    } catch {
+                      callbacksRef.current.onStateChange(false);
+                    }
+                  }
+                }, attempt === 1 ? 250 : 800);
+                return;
+              }
               callbacksRef.current.onStateChange(false);
             } else if (event.data === 0) {
+              clearResumeRetry();
+              resumeAttemptsRef.current = 0;
               callbacksRef.current.onStateChange(false);
               callbacksRef.current.onEnded();
             }
@@ -287,6 +320,9 @@ export function useYouTubeAudioPlayer({
   const loadAndPlay = useCallback(
     async (videoId: string) => {
       activeRef.current = true;
+      userPausedRef.current = false;
+      resumeAttemptsRef.current = 0;
+      clearResumeRetry();
       if (playerRef.current && readyRef.current) {
         try {
           playerRef.current.loadVideoById({videoId, startSeconds: 0});
@@ -299,34 +335,41 @@ export function useYouTubeAudioPlayer({
       pendingVideoRef.current = videoId;
       await ensurePlayer(videoId);
     },
-    [ensurePlayer]
+    [clearResumeRetry, ensurePlayer]
   );
 
   const play = useCallback(() => {
     activeRef.current = true;
+    userPausedRef.current = false;
+    resumeAttemptsRef.current = 0;
+    clearResumeRetry();
     try {
       playerRef.current?.playVideo();
     } catch {
       // Ignore
     }
-  }, []);
+  }, [clearResumeRetry]);
 
   const pause = useCallback(() => {
+    userPausedRef.current = true;
+    clearResumeRetry();
     try {
       playerRef.current?.pauseVideo();
     } catch {
       // Ignore
     }
-  }, []);
+  }, [clearResumeRetry]);
 
   const stop = useCallback(() => {
     activeRef.current = false;
+    userPausedRef.current = true;
+    clearResumeRetry();
     try {
       playerRef.current?.pauseVideo();
     } catch {
       // Ignore
     }
-  }, []);
+  }, [clearResumeRetry]);
 
   const seekTo = useCallback((seconds: number) => {
     try {

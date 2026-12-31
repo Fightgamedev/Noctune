@@ -112,7 +112,14 @@ jobs:
             console.log(`Set Android versionCode=${num}, versionName=1.0.${num}`);
           '
 
-      - name: Ensure Android audio and network permissions
+      - name: Install native background playback classes
+        run: |
+          mkdir -p android/app/src/main/java/com/noctune/player
+          cp native/android/MainActivity.java android/app/src/main/java/com/noctune/player/MainActivity.java
+          cp native/android/PlaybackKeepAliveService.java android/app/src/main/java/com/noctune/player/PlaybackKeepAliveService.java
+          ls -la android/app/src/main/java/com/noctune/player/
+
+      - name: Ensure Android audio, notification, and foreground service config
         run: |
           node -e '
             const fs = require("fs");
@@ -123,6 +130,7 @@ jobs:
               `<uses-permission android:name="android.permission.RECORD_AUDIO" />`,
               `<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />`,
               `<uses-permission android:name="android.permission.WAKE_LOCK" />`,
+              `<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />`,
               `<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />`,
               `<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />`,
               `<uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />`,
@@ -134,8 +142,27 @@ jobs:
             });
             if (missing.length > 0) {
               xml = xml.replace("</manifest>", "    " + missing.join("\n    ") + "\n</manifest>");
-              fs.writeFileSync(path, xml, "utf8");
               console.log("Added permissions:", missing.length);
+            }
+            if (!xml.includes("PlaybackKeepAliveService")) {
+              const serviceXml = [
+                "",
+                "        <service",
+                "            android:name=\".PlaybackKeepAliveService\"",
+                "            android:enabled=\"true\"",
+                "            android:exported=\"false\"",
+                "            android:foregroundServiceType=\"mediaPlayback\" />",
+                ""
+              ].join("\n");
+              if (!xml.includes("</application>")) {
+                throw new Error("Could not find </application> in AndroidManifest.xml");
+              }
+              xml = xml.replace("</application>", serviceXml + "    </application>");
+              console.log("Registered PlaybackKeepAliveService (mediaPlayback).");
+            }
+            fs.writeFileSync(path, xml, "utf8");
+            if (!xml.includes("PlaybackKeepAliveService") || !xml.includes("FOREGROUND_SERVICE_MEDIA_PLAYBACK")) {
+              throw new Error("AndroidManifest verification failed for background playback service.");
             }
           '
 

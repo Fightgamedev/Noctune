@@ -80,6 +80,11 @@ import {
   setSavedServerUrl,
 } from './lib/api';
 import {
+  subscribeNativeMediaControls,
+  syncNativeKeepScreenOn,
+  syncNativePlaybackState,
+} from './lib/nativeAudio';
+import {
   clearRecentTracks,
   clearSearchHistory,
   loadLastYouTubeSearch,
@@ -1080,6 +1085,27 @@ export default function App() {
     onSeekTo: handleSeek,
     onSeekBy: handleSeekBy,
   });
+
+  // Keep native Android foreground playback service & locks synced so audio keeps playing when locked
+  useEffect(() => {
+    syncNativePlaybackState(isPlaying, activeTrack?.title, activeTrack?.artist);
+  }, [isPlaying, activeTrack?.title, activeTrack?.artist]);
+
+  // Also keep screen awake natively while OLED Pocket Mode is open
+  useEffect(() => {
+    syncNativeKeepScreenOn(pocketModeOpen);
+    return () => {
+      syncNativeKeepScreenOn(false);
+    };
+  }, [pocketModeOpen]);
+
+  // Wire persistent Android notification Play/Pause & Next controls
+  useEffect(() => {
+    return subscribeNativeMediaControls({
+      onToggle: handlePlayToggle,
+      onNext: handleNext,
+    });
+  }, [handlePlayToggle, handleNext]);
 
   // Keyboard shortcuts
   useEffect(() => {
