@@ -17,7 +17,7 @@ import {
   Type,
   X,
 } from 'lucide-react';
-import type {FormEvent} from 'react';
+import {useState, type FormEvent} from 'react';
 import {DISCOVER_GENRES, formatDuration} from '../lib/constants';
 import type {SearchHistoryItem} from '../lib/searchHistory';
 import type {Track} from '../types/music';
@@ -43,6 +43,9 @@ interface ListenViewProps {
   ytResults: Track[];
   ytSearching: boolean;
   ytError: string | null;
+  ytNeedsServer?: boolean;
+  serverUrl?: string;
+  onSaveServerUrl?: (url: string) => void;
   onYtQueryChange: (q: string) => void;
   onYtSearchSubmit: (q: string) => Promise<void>;
   onSaveYouTubeUrl: (url: string) => Promise<void>;
@@ -112,6 +115,9 @@ export function ListenView({
   ytResults,
   ytSearching,
   ytError,
+  ytNeedsServer,
+  serverUrl = '',
+  onSaveServerUrl,
   onYtQueryChange,
   onYtSearchSubmit,
   onSaveYouTubeUrl,
@@ -143,6 +149,7 @@ export function ListenView({
   onAddToPlaylist,
   onOpenDownloads,
 }: ListenViewProps) {
+  const [serverDraft, setServerDraft] = useState(serverUrl);
   const currentQuery = sourceTab === 'youtube' ? ytQuery : catalogQuery;
   const setCurrentQuery = sourceTab === 'youtube' ? onYtQueryChange : onCatalogQueryChange;
 
@@ -577,20 +584,65 @@ export function ListenView({
           </button>
         </div>
       ) : error ? (
-        <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-rose-400/40 bg-rose-500/[0.1] p-5 sm:flex-row sm:items-center">
-          <div className="flex items-start gap-3">
-            <AlertCircle className="mt-0.5 h-6 w-6 shrink-0 text-rose-300" />
-            <p className="text-base font-medium text-zinc-100">{error}</p>
+        <div className="space-y-4 rounded-2xl border border-rose-400/40 bg-rose-500/[0.1] p-5">
+          <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+            <div className="flex items-start gap-3">
+              <AlertCircle className="mt-0.5 h-6 w-6 shrink-0 text-rose-300" />
+              <p className="text-base font-medium leading-relaxed text-zinc-100">{error}</p>
+            </div>
+            {sourceTab === 'catalog' && (
+              <button
+                type="button"
+                onClick={onCatalogRetry}
+                className="inline-flex min-h-[46px] shrink-0 items-center gap-2 rounded-xl bg-[#FAFAFA] px-5 text-sm font-bold text-[#050507] hover:bg-white"
+              >
+                <RefreshCw className="h-4 w-4" />
+                Retry
+              </button>
+            )}
           </div>
-          {sourceTab === 'catalog' && (
-            <button
-              type="button"
-              onClick={onCatalogRetry}
-              className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-[#FAFAFA] px-5 text-sm font-bold text-[#050507] hover:bg-white"
-            >
-              <RefreshCw className="h-4 w-4" />
-              Retry
-            </button>
+
+          {sourceTab === 'youtube' && ytNeedsServer && (
+            <div className="space-y-3 border-t border-white/15 pt-4">
+              <div className="flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => onSourceTabChange('catalog')}
+                  className="inline-flex min-h-[46px] items-center justify-center rounded-xl bg-[#FAFAFA] px-5 text-sm font-bold text-[#050507] hover:bg-white whitespace-nowrap"
+                >
+                  Browse Free Open Catalog
+                </button>
+              </div>
+              {onSaveServerUrl && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    onSaveServerUrl(serverDraft);
+                    if (ytQuery.trim()) void onYtSearchSubmit(ytQuery.trim());
+                  }}
+                  className="flex flex-col gap-2 sm:flex-row"
+                >
+                  <input
+                    type="url"
+                    value={serverDraft}
+                    onChange={(e) => setServerDraft(e.target.value)}
+                    placeholder="https://your-noctune-server.example.com"
+                    aria-label="Noctune server URL"
+                    className="min-h-[46px] flex-1 rounded-xl border border-white/20 bg-[#0C0C11] px-4 text-sm text-[#FAFAFA] placeholder:text-zinc-400 focus:border-rose-400 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="min-h-[46px] shrink-0 rounded-xl border border-white/25 bg-white/10 px-5 text-sm font-bold text-[#FAFAFA] hover:bg-white/20 whitespace-nowrap"
+                  >
+                    Save Server
+                  </button>
+                </form>
+              )}
+              <p className="text-xs leading-relaxed text-zinc-300">
+                Pasting a direct YouTube link (youtube.com / youtu.be) also works right in the
+                search bar without a server.
+              </p>
+            </div>
           )}
         </div>
       ) : isLoading ? (

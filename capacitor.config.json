@@ -6,7 +6,8 @@
   "android": {
     "backgroundColor": "#050507",
     "allowMixedContent": false,
-    "captureInput": true
+    "captureInput": true,
+    "adjustMarginsForEdgeToEdge": "force"
   },
   "plugins": {
     "SplashScreen": {

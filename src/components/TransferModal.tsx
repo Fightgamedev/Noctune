@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import {useEffect, useState} from 'react';
+import {buildApiUrl, safeFetchJson} from '../lib/api';
 import {copyTextSafely} from '../lib/captureLink';
 import {formatBytes, formatDuration} from '../lib/constants';
 import {buildSafeAudioFilename, triggerBlobDownload} from '../lib/downloadFile';
@@ -93,9 +94,12 @@ export function TransferModal({
     setCreatingRoom(true);
     setError(null);
     try {
-      const res = await fetch('/api/transfer/room', {method: 'POST'});
-      if (!res.ok) throw new Error('Could not start transfer room.');
-      const data = (await res.json()) as {code: string};
+      const {res, data} = await safeFetchJson<{code?: string; error?: string}>(
+        buildApiUrl('/api/transfer/room'),
+        {method: 'POST'},
+        'Phone-to-PC transfer needs a Noctune server URL when used from the standalone APK.'
+      );
+      if (!res.ok || !data.code) throw new Error(data.error || 'Could not start transfer room.');
       setRoomCode(data.code);
       return data.code;
     } catch (err) {
@@ -120,21 +124,24 @@ export function TransferModal({
         if (!blob) continue;
         const mime = blob.type || track.mimeType || 'audio/mpeg';
         const filename = buildSafeAudioFilename(track.title, track.artist, mime);
-        const res = await fetch(`/api/transfer/room/${encodeURIComponent(code)}/upload`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': mime,
-            'x-track-title': encodeURIComponent(track.title),
-            'x-track-artist': encodeURIComponent(track.artist),
-            'x-track-duration': String(Math.round(track.duration || 0)),
-            'x-file-name': encodeURIComponent(filename),
-          },
-          body: blob,
-        });
-        const data = (await res.json().catch(() => ({}))) as {
+        const {res, data} = await safeFetchJson<{
           item?: RemoteTransferItem;
           error?: string;
-        };
+        }>(
+          buildApiUrl(`/api/transfer/room/${encodeURIComponent(code)}/upload`),
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': mime,
+              'x-track-title': encodeURIComponent(track.title),
+              'x-track-artist': encodeURIComponent(track.artist),
+              'x-track-duration': String(Math.round(track.duration || 0)),
+              'x-file-name': encodeURIComponent(filename),
+            },
+            body: blob,
+          },
+          'Phone-to-PC transfer needs a Noctune server URL when used from the standalone APK.'
+        );
         if (!res.ok || !data.item) {
           throw new Error(data.error || `Failed sending "${track.title}".`);
         }
@@ -159,11 +166,14 @@ export function TransferModal({
     setLoadingRoom(true);
     setError(null);
     try {
-      const res = await fetch(`/api/transfer/room/${encodeURIComponent(clean)}`);
-      const data = (await res.json().catch(() => ({}))) as {
+      const {res, data} = await safeFetchJson<{
         items?: RemoteTransferItem[];
         error?: string;
-      };
+      }>(
+        buildApiUrl(`/api/transfer/room/${encodeURIComponent(clean)}`),
+        undefined,
+        'Phone-to-PC transfer needs a Noctune server URL when used from the standalone APK.'
+      );
       if (!res.ok) {
         throw new Error(data.error || 'Transfer code not found or expired.');
       }
@@ -183,7 +193,9 @@ export function TransferModal({
     setError(null);
     try {
       const res = await fetch(
-        `/api/transfer/room/${encodeURIComponent(clean)}/file/${encodeURIComponent(item.id)}`
+        buildApiUrl(
+          `/api/transfer/room/${encodeURIComponent(clean)}/file/${encodeURIComponent(item.id)}`
+        )
       );
       if (!res.ok) throw new Error('File is no longer available or expired.');
       const blob = await res.blob();
@@ -198,7 +210,9 @@ export function TransferModal({
       }
       // Clean up temporary relay buffer after successful receive
       void fetch(
-        `/api/transfer/room/${encodeURIComponent(clean)}/file/${encodeURIComponent(item.id)}`,
+        buildApiUrl(
+          `/api/transfer/room/${encodeURIComponent(clean)}/file/${encodeURIComponent(item.id)}`
+        ),
         {method: 'DELETE'}
       ).catch(() => {});
       setRemoteItems((prev) => prev.filter((i) => i.id !== item.id));

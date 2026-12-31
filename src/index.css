@@ -104,6 +104,20 @@ input[type="range"].nocturne-slider:focus-visible::-moz-range-thumb {
   background-color: rgba(255, 255, 255, 0.22);
 }
 
+/* Hide native WebView/Chrome clear X on search inputs so only our large custom clear button renders */
+input[type="search"]::-webkit-search-decoration,
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-results-button,
+input[type="search"]::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }

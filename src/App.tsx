@@ -67,6 +67,17 @@ import {
   saveTrackMetadata,
 } from './lib/db';
 import {
+  BackendUnavailableError,
+  buildApiUrl,
+  fetchAudiusAudioDirect,
+  fetchAudiusDirect,
+  fetchYouTubeOEmbedDirect,
+  getSavedServerUrl,
+  isStandaloneNativeApp,
+  safeFetchJson,
+  setSavedServerUrl,
+} from './lib/api';
+import {
   clearRecentTracks,
   clearSearchHistory,
   loadLastYouTubeSearch,
@@ -113,6 +124,8 @@ export default function App() {
   const [ytResults, setYtResults] = useState<Track[]>(() => initialYtSearch?.results || []);
   const [ytSearching, setYtSearching] = useState<boolean>(false);
   const [ytError, setYtError] = useState<string | null>(null);
+  const [ytNeedsServer, setYtNeedsServer] = useState<boolean>(false);
+  const [serverUrl, setServerUrl] = useState<string>(() => getSavedServerUrl());
 
   // Remembered searches & recently played songs
   const [searchHistory, setSearchHistory] = useState<SearchHistoryItem[]>(() => loadSearchHistory());
@@ -487,14 +500,29 @@ export default function App() {
 
     const timer = window.setTimeout(async () => {
       try {
-        const endpoint = trimmed
-          ? `/api/audius/search?query=${encodeURIComponent(trimmed)}&limit=50`
-          : `/api/audius/trending?genre=${encodeURIComponent(catalogGenre)}&time=week&limit=50`;
-        const res = await fetch(endpoint);
-        const data = (await res.json()) as {tracks?: Track[]; error?: string};
-        if (!res.ok) throw new Error(data.error || 'Could not load open catalog.');
+        let tracks: Track[] = [];
+        const useDirect = isStandaloneNativeApp() && !getSavedServerUrl();
+        if (useDirect) {
+          tracks = await fetchAudiusDirect({query: trimmed, genre: catalogGenre, limit: 50});
+        } else {
+          try {
+            const endpoint = buildApiUrl(
+              trimmed
+                ? `/api/audius/search?query=${encodeURIComponent(trimmed)}&limit=50`
+                : `/api/audius/trending?genre=${encodeURIComponent(catalogGenre)}&time=week&limit=50`
+            );
+            const {res, data} = await safeFetchJson<{tracks?: Track[]; error?: string}>(endpoint);
+            if (!res.ok) throw new Error(data.error || 'Could not load open catalog.');
+            tracks = Array.isArray(data.tracks) ? data.tracks : [];
+          } catch (innerErr) {
+            if (innerErr instanceof BackendUnavailableError) {
+              tracks = await fetchAudiusDirect({query: trimmed, genre: catalogGenre, limit: 50});
+            } else {
+              throw innerErr;
+            }
+          }
+        }
         if (!cancelled) {
-          const tracks = Array.isArray(data.tracks) ? data.tracks : [];
           setCatalogTracks(tracks);
           setCatalogError(null);
           if (trimmed.length >= 2) {
@@ -619,6 +647,16 @@ export default function App() {
       setDuration(track.duration || 0);
 
       let srcToPlay = track.streamUrl || '';
+      if (
+        track.source === 'audius' &&
+        track.audiusId &&
+        srcToPlay.startsWith('/api/audius/stream/')
+      ) {
+        srcToPlay =
+          isStandaloneNativeApp() && !getSavedServerUrl()
+            ? `https://api.audius.co/v1/tracks/${encodeURIComponent(track.audiusId)}/stream?app_name=NoctuneMusicPlayer`
+            : buildApiUrl(srcToPlay);
+      }
       try {
         const cachedBlob = await getAudioBlob(track.id);
         if (cachedBlob) {
@@ -1069,15 +1107,22 @@ export default function App() {
     if (!trimmed) return;
     setYtSearching(true);
     setYtError(null);
+    setYtNeedsServer(false);
     try {
-      const res = await fetch(`/api/youtube/search?query=${encodeURIComponent(trimmed)}&limit=20`);
-      const data = (await res.json()) as {tracks?: Track[]; error?: string};
+      const {res, data} = await safeFetchJson<{tracks?: Track[]; error?: string}>(
+        buildApiUrl(`/api/youtube/search?query=${encodeURIComponent(trimmed)}&limit=20`),
+        undefined,
+        'YouTube keyword search needs a Noctune server URL inside the standalone APK. Tap below to browse free Open Catalog music, paste a direct YouTube link, or add your server URL.'
+      );
       if (!res.ok) throw new Error(data.error || 'Could not search YouTube.');
       const results = Array.isArray(data.tracks) ? data.tracks : [];
       setYtResults(results);
       saveLastYouTubeSearch(trimmed, results);
       setSearchHistory((prev) => saveSearchQuery(prev, trimmed, 'youtube'));
     } catch (err) {
+      if (err instanceof BackendUnavailableError) {
+        setYtNeedsServer(true);
+      }
       setYtError(err instanceof Error ? err.message : 'Unable to search YouTube right now.');
     } finally {
       setYtSearching(false);
@@ -1087,15 +1132,37 @@ export default function App() {
   const handleSaveYouTubeUrl = useCallback(
     async (rawUrl: string) => {
       try {
-        const res = await fetch(`/api/youtube/oembed?url=${encodeURIComponent(rawUrl)}`);
-        const data = (await res.json()) as {
+        let data: {
           videoId?: string;
           title?: string;
           artist?: string;
           thumbnailUrl?: string;
           error?: string;
         };
-        if (!res.ok || !data.videoId) throw new Error(data.error || 'Could not load YouTube link.');
+        if (isStandaloneNativeApp() && !getSavedServerUrl()) {
+          data = await fetchYouTubeOEmbedDirect(rawUrl);
+        } else {
+          try {
+            const resp = await safeFetchJson<{
+              videoId?: string;
+              title?: string;
+              artist?: string;
+              thumbnailUrl?: string;
+              error?: string;
+            }>(buildApiUrl(`/api/youtube/oembed?url=${encodeURIComponent(rawUrl)}`));
+            if (!resp.res.ok || !resp.data.videoId) {
+              throw new Error(resp.data.error || 'Could not load YouTube link.');
+            }
+            data = resp.data;
+          } catch (innerErr) {
+            if (innerErr instanceof BackendUnavailableError) {
+              data = await fetchYouTubeOEmbedDirect(rawUrl);
+            } else {
+              throw innerErr;
+            }
+          }
+        }
+        if (!data.videoId) throw new Error(data.error || 'Could not load YouTube link.');
         const ytTrack: Track = {
           id: `yt_${data.videoId}`,
           source: 'youtube',
@@ -1160,10 +1227,19 @@ export default function App() {
       }
       setDownloadingIds((prev) => new Set(prev).add(track.id));
       try {
-        const res = await fetch(`/api/audius/download/${encodeURIComponent(track.audiusId)}`);
-        if (!res.ok) {
-          const data = (await res.json().catch(() => ({}))) as {error?: string};
-          throw new Error(data.error || 'Could not save track offline.');
+        let res: Response;
+        if (isStandaloneNativeApp() && !getSavedServerUrl()) {
+          res = await fetchAudiusAudioDirect(track.audiusId);
+        } else {
+          res = await fetch(
+            buildApiUrl(`/api/audius/download/${encodeURIComponent(track.audiusId)}`)
+          );
+          if (!res.ok && (res.headers.get('content-type') || '').includes('text/html')) {
+            res = await fetchAudiusAudioDirect(track.audiusId);
+          } else if (!res.ok) {
+            const data = (await res.json().catch(() => ({}))) as {error?: string};
+            throw new Error(data.error || 'Could not save track offline.');
+          }
         }
         const audioBlob = await res.blob();
         let artBlob: Blob | null = null;
@@ -1520,7 +1596,7 @@ export default function App() {
       />
 
       {/* Clean 3-Zone Top Bar (sticky desktop, non-sticky mobile to keep mobile sticky <= 15%) */}
-      <header className="z-20 border-b border-white/[0.06] bg-[#050507]/90 backdrop-blur-md lg:sticky lg:top-0">
+      <header className="z-20 border-b border-white/[0.06] bg-[#050507]/90 pt-safe backdrop-blur-md lg:sticky lg:top-0">
         <div className="mx-auto flex h-[56px] max-w-[1280px] items-center justify-between gap-8 px-4 sm:px-6 lg:h-[60px] lg:px-8">
           <button
             type="button"
@@ -1572,7 +1648,7 @@ export default function App() {
       </header>
 
       {/* Main Content + Desktop Permanent Now Playing Stage */}
-      <div className="mx-auto flex max-w-[1280px] items-start gap-8 px-4 pb-[128px] pt-6 sm:px-6 lg:px-8 lg:pb-12">
+      <div className="mx-auto flex max-w-[1280px] items-start gap-8 px-4 pb-[calc(128px+env(safe-area-inset-bottom,0px))] pt-6 sm:px-6 lg:px-8 lg:pb-12">
         <main className="min-w-0 flex-1">
           {!isOnline && (
             <div className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
@@ -1657,6 +1733,18 @@ export default function App() {
               ytResults={ytResults}
               ytSearching={ytSearching}
               ytError={ytError}
+              ytNeedsServer={ytNeedsServer}
+              serverUrl={serverUrl}
+              onSaveServerUrl={(url) => {
+                const saved = setSavedServerUrl(url);
+                setServerUrl(saved);
+                setYtNeedsServer(false);
+                setYtError(null);
+                pushToast(
+                  saved ? `Connected to server: ${saved}` : 'Cleared server URL.',
+                  'success'
+                );
+              }}
               onYtQueryChange={setYtQuery}
               onYtSearchSubmit={handleYouTubeSearch}
               onSaveYouTubeUrl={handleSaveYouTubeUrl}
@@ -1854,8 +1942,8 @@ export default function App() {
         />
       </div>
 
-      {/* Mobile Slim Mini-Player (58px) above 52px nav = 110px total sticky */}
-      <div className="fixed bottom-[52px] left-0 right-0 z-30 h-[58px] border-t border-white/15 bg-[#101016]/95 backdrop-blur-md lg:hidden">
+      {/* Mobile Slim Mini-Player (58px) above safe-area-padded 52px nav */}
+      <div className="fixed bottom-[calc(52px+env(safe-area-inset-bottom,0px))] left-0 right-0 z-30 h-[58px] border-t border-white/15 bg-[#101016]/95 backdrop-blur-md lg:hidden">
         <div className="h-[3px] w-full bg-white/10" aria-hidden="true">
           <div className="h-full bg-rose-400 transition-all duration-150" style={{width: `${mobilePct}%`}} />
         </div>
@@ -1909,10 +1997,10 @@ export default function App() {
         </div>
       </div>
 
-      {/* Mobile 4-Tab Bottom Bar (52px) */}
+      {/* Mobile 4-Tab Bottom Bar (52px + bottom safe area for Android 3-button / gesture nav) */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed bottom-0 left-0 right-0 z-30 grid h-[52px] grid-cols-4 border-t border-white/15 bg-[#0C0C11]/95 pb-safe backdrop-blur-md lg:hidden"
+        className="fixed bottom-0 left-0 right-0 z-30 grid min-h-[52px] grid-cols-4 border-t border-white/15 bg-[#0C0C11]/95 pb-safe backdrop-blur-md lg:hidden"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
