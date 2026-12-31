@@ -259,12 +259,14 @@ export function useYouTubeAudioPlayer({
               }
               callbacksRef.current.onStateChange(true);
             } else if (event.data === 2) {
-              // If the screen locked / page went hidden and the user did not tap Pause,
-              // retry playVideo briefly in case Android WebView visibility change paused YouTube.
-              if (!userPausedRef.current && document.hidden && resumeAttemptsRef.current < 2) {
+              // If playback paused without the user tapping Pause (e.g., screen lock or
+              // switching apps on Android), retry playVideo automatically so the track keeps
+              // playing and does not prematurely stop the foreground keep-alive service.
+              if (!userPausedRef.current && resumeAttemptsRef.current < 3) {
                 const attempt = resumeAttemptsRef.current + 1;
                 resumeAttemptsRef.current = attempt;
                 clearResumeRetry();
+                const delay = attempt === 1 ? 200 : attempt === 2 ? 600 : 1500;
                 resumeRetryTimerRef.current = window.setTimeout(() => {
                   resumeRetryTimerRef.current = null;
                   if (activeRef.current && !userPausedRef.current) {
@@ -274,7 +276,7 @@ export function useYouTubeAudioPlayer({
                       callbacksRef.current.onStateChange(false);
                     }
                   }
-                }, attempt === 1 ? 250 : 800);
+                }, delay);
                 return;
               }
               callbacksRef.current.onStateChange(false);

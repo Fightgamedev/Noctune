@@ -34,13 +34,19 @@ export function syncNativeKeepScreenOn(keepOn: boolean): void {
 }
 
 export function subscribeNativeMediaControls(handlers: {
+  onPlay: () => void;
+  onPause: () => void;
   onToggle: () => void;
   onNext: () => void;
+  onPrev: () => void;
 }): () => void {
   if (typeof window === 'undefined') return () => {};
   const listener = (event: Event) => {
     const detail = (event as CustomEvent<string>).detail;
-    if (detail === 'next') handlers.onNext();
+    if (detail === 'play') handlers.onPlay();
+    else if (detail === 'pause') handlers.onPause();
+    else if (detail === 'next') handlers.onNext();
+    else if (detail === 'prev') handlers.onPrev();
     else if (detail === 'toggle') handlers.onToggle();
   };
   window.addEventListener('noctune-native-control', listener);

@@ -1099,13 +1099,28 @@ export default function App() {
     };
   }, [pocketModeOpen]);
 
-  // Wire persistent Android notification Play/Pause & Next controls
+  // Wire persistent Android MediaSession & notification Play/Pause/Prev/Next controls
   useEffect(() => {
     return subscribeNativeMediaControls({
+      onPlay: () => {
+        if (!activeTrack) return;
+        if (activeTrack.source === 'youtube') {
+          ytPlayer.play();
+          setIsPlaying(true);
+        } else if (audioRef.current) {
+          void audioRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+        }
+      },
+      onPause: () => {
+        if (activeTrack?.source === 'youtube') ytPlayer.pause();
+        else audioRef.current?.pause();
+        setIsPlaying(false);
+      },
       onToggle: handlePlayToggle,
       onNext: handleNext,
+      onPrev: handlePrev,
     });
-  }, [handlePlayToggle, handleNext]);
+  }, [activeTrack, handleNext, handlePlayToggle, handlePrev, ytPlayer]);
 
   // Keyboard shortcuts
   useEffect(() => {

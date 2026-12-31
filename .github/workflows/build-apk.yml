@@ -115,9 +115,13 @@ jobs:
       - name: Install native background playback classes
         run: |
           mkdir -p android/app/src/main/java/com/noctune/player
+          mkdir -p android/app/src/main/res/layout
           cp native/android/MainActivity.java android/app/src/main/java/com/noctune/player/MainActivity.java
+          cp native/android/KeepAliveWebView.java android/app/src/main/java/com/noctune/player/KeepAliveWebView.java
           cp native/android/PlaybackKeepAliveService.java android/app/src/main/java/com/noctune/player/PlaybackKeepAliveService.java
+          cp native/android/capacitor_bridge_layout_main.xml android/app/src/main/res/layout/capacitor_bridge_layout_main.xml
           ls -la android/app/src/main/java/com/noctune/player/
+          cat android/app/src/main/res/layout/capacitor_bridge_layout_main.xml
 
       - name: Ensure Android audio, notification, and foreground service config
         run: |
