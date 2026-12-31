@@ -226,8 +226,8 @@ export function TransferModal({
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
-          title: `Nocturne Transfer (${roomCode})`,
-          text: `Enter code ${roomCode} in Nocturne Transfer to receive your songs.`,
+          title: `Noctune Transfer (${roomCode})`,
+          text: `Enter code ${roomCode} in Noctune Transfer to receive your songs.`,
           url,
         });
         return;
@@ -470,7 +470,7 @@ export function TransferModal({
                             type="button"
                             disabled={busy}
                             onClick={() => void handlePullItem(item, true)}
-                            title="Add to Nocturne & download file"
+                            title="Add to Noctune & download file"
                             className="flex h-[34px] w-[34px] items-center justify-center rounded-lg bg-emerald-500 text-[#050507] hover:bg-emerald-400 disabled:opacity-50"
                           >
                             <Download className="h-3.5 w-3.5" />

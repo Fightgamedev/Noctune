@@ -45,7 +45,7 @@ export function PWAInstallButton() {
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-start justify-between gap-4">
-                <h3 className="text-lg font-semibold text-zinc-100">Install Nocturne on iOS</h3>
+                <h3 className="text-lg font-semibold text-zinc-100">Install Noctune on iOS</h3>
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
@@ -58,7 +58,7 @@ export function PWAInstallButton() {
               <ol className="mt-4 space-y-2.5 text-sm leading-relaxed text-zinc-300">
                 <li>1. Tap Share in Safari&apos;s toolbar.</li>
                 <li>2. Select Add to Home Screen.</li>
-                <li>3. Launch Nocturne from your Home Screen for full offline support.</li>
+                <li>3. Launch Noctune from your Home Screen for full offline support.</li>
               </ol>
               <button
                 type="button"

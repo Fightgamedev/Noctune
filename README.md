@@ -1,6 +1,6 @@
-# Nocturne
+# Noctune
 
-Nocturne is a Midnight OLED music player, recorder, and offline audio library built with React, Vite, Tailwind CSS, IndexedDB, and Express.
+Noctune is a Midnight OLED music player, recorder, and offline audio library built with React, Vite, Tailwind CSS, IndexedDB, and Express.
 
 ## Features
 
@@ -18,13 +18,13 @@ This repository includes a Capacitor configuration (`capacitor.config.json`) and
 1. Push this repository to GitHub.
 2. Open your repository's **Actions** tab.
 3. Select the **Build Android APK** workflow run (it starts automatically on pushes to `main`/`master` or tags starting with `v`, and can also be run manually via **Run workflow**).
-4. Once finished, download the **`Nocturne-debug-apk`** artifact, unzip it, and install `Nocturne-debug.apk` on your Android phone.
-5. *(Optional)* Push a tag such as `v1.0.0` to automatically attach `Nocturne-debug.apk` to a GitHub Release.
+4. Once finished, download the **`Noctune-debug-apk`** artifact, unzip it, and install `Noctune-debug.apk` on your Android phone.
+5. *(Optional)* Push a tag such as `v1.0.0` to automatically attach `Noctune-debug.apk` to a GitHub Release.
 
 ### Connecting the APK to Your Backend Server
 
 - **Offline mode (default):** Without extra setup, the APK bundles the built web app (`dist/`). Imported files, recordings, EQ, waveform trimming, playlists, and cover art editing work fully offline on your phone.
-- **Online features (Open Catalog, YouTube search, Phone ↔ PC Transfer):** Those features call the Express backend (`/api/*` routes in `server.ts`). To enable them inside the APK, deploy the server somewhere accessible over HTTPS and set a GitHub repository variable named **`NOCTURNE_SERVER_URL`** (under *Settings → Secrets and variables → Actions → Variables*) to that URL (for example `https://your-nocturne-server.example.com`). Re-run the **Build Android APK** workflow to generate a connected APK.
+- **Online features (Open Catalog, YouTube search, Phone ↔ PC Transfer):** Those features call the Express backend (`/api/*` routes in `server.ts`). To enable them inside the APK, deploy the server somewhere accessible over HTTPS and set a GitHub repository variable named **`NOCTUNE_SERVER_URL`** (under *Settings → Secrets and variables → Actions → Variables*) to that URL (for example `https://your-noctune-server.example.com`). Re-run the **Build Android APK** workflow to generate a connected APK.
 
 ## Run Locally (Linux Mint / macOS / Windows)
 
@@ -49,16 +49,16 @@ To record system/tab audio cleanly in Firefox on Linux Mint:
 sudo apt install -y pavucontrol && pavucontrol
 ```
 
-Open Nocturne's **Record** tab, select the **Monitor** input device for your speakers/headphones, and route Firefox playback to that output inside `pavucontrol`.
+Open Noctune's **Record** tab, select the **Monitor** input device for your speakers/headphones, and route Firefox playback to that output inside `pavucontrol`.
 
 ## Build the `.apk` Locally on Linux Mint
 
 Requirements: **Node.js 22+**, **Java 21 (JDK)**, and the **Android SDK** (or Android Studio).
 
 ```bash
-npm install
+npm install --legacy-peer-deps
 npm run build
-npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+npm install --no-save --legacy-peer-deps @capacitor/core@7.6.11 @capacitor/cli@7.6.11 @capacitor/android@7.6.11
 npx cap add android
 npx cap sync android
 cd android && ./gradlew assembleDebug

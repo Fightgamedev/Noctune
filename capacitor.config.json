@@ -1,6 +1,6 @@
 {
-  "appId": "com.nocturne.player",
-  "appName": "Nocturne",
+  "appId": "com.noctune.player",
+  "appName": "Noctune",
   "webDir": "dist",
   "backgroundColor": "#050507",
   "android": {

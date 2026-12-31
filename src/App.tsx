@@ -66,6 +66,19 @@ import {
   savePlaylist,
   saveTrackMetadata,
 } from './lib/db';
+import {
+  clearRecentTracks,
+  clearSearchHistory,
+  loadLastYouTubeSearch,
+  loadRecentTracks,
+  loadSearchHistory,
+  removeRecentTrack,
+  removeSearchQuery,
+  saveLastYouTubeSearch,
+  saveRecentTrack,
+  saveSearchQuery,
+  type SearchHistoryItem,
+} from './lib/searchHistory';
 import type {
   AppView,
   Playlist,
@@ -94,11 +107,25 @@ export default function App() {
   const [view, setView] = useState<AppView>('listen');
   const [sourceTab, setSourceTab] = useState<'youtube' | 'catalog'>('youtube');
 
-  // YouTube audio search state
-  const [ytQuery, setYtQuery] = useState<string>('');
-  const [ytResults, setYtResults] = useState<Track[]>([]);
+  // YouTube audio search state (restores last search so songs aren't forgotten on reload)
+  const [initialYtSearch] = useState(() => loadLastYouTubeSearch());
+  const [ytQuery, setYtQuery] = useState<string>(() => initialYtSearch?.query || '');
+  const [ytResults, setYtResults] = useState<Track[]>(() => initialYtSearch?.results || []);
   const [ytSearching, setYtSearching] = useState<boolean>(false);
   const [ytError, setYtError] = useState<string | null>(null);
+
+  // Remembered searches & recently played songs
+  const [searchHistory, setSearchHistory] = useState<SearchHistoryItem[]>(() => loadSearchHistory());
+  const [recentTracks, setRecentTracks] = useState<Track[]>(() => loadRecentTracks());
+
+  // Large Text / High Contrast accessibility mode
+  const [easyView, setEasyView] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('noctune_large_text_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   // Open catalog state
   const [catalogGenre, setCatalogGenre] = useState<string>('All');
@@ -339,7 +366,7 @@ export default function App() {
         pushToast(
           existing
             ? `Updated "${title}" (${formatBytes(blob.size)}).`
-            : `Added "${title}" (${formatBytes(blob.size)}) to Nocturne player.`,
+            : `Added "${title}" (${formatBytes(blob.size)}) to Noctune player.`,
           'success'
         );
       }
@@ -467,8 +494,12 @@ export default function App() {
         const data = (await res.json()) as {tracks?: Track[]; error?: string};
         if (!res.ok) throw new Error(data.error || 'Could not load open catalog.');
         if (!cancelled) {
-          setCatalogTracks(Array.isArray(data.tracks) ? data.tracks : []);
+          const tracks = Array.isArray(data.tracks) ? data.tracks : [];
+          setCatalogTracks(tracks);
           setCatalogError(null);
+          if (trimmed.length >= 2) {
+            setSearchHistory((prev) => saveSearchQuery(prev, trimmed, 'catalog'));
+          }
         }
       } catch (err) {
         if (!cancelled) {
@@ -530,8 +561,20 @@ export default function App() {
     }
   }, [volume, muted]);
 
+  useEffect(() => {
+    document.documentElement.classList.toggle('easy-view', easyView);
+    try {
+      window.localStorage.setItem('noctune_large_text_v1', String(easyView));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [easyView]);
+
   const loadAndPlayTrack = useCallback(
     async (track: Track) => {
+      if (track.source !== 'local') {
+        setRecentTracks((prev) => saveRecentTrack(prev, track));
+      }
       if (track.source === 'youtube') {
         if (!track.youtubeId) {
           pushToast('Invalid YouTube track.', 'error');
@@ -710,7 +753,7 @@ export default function App() {
       if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
         try {
           await navigator.share({
-            title: `Capture "${track.title}" in Nocturne`,
+            title: `Capture "${track.title}" in Noctune`,
             text: `Open on your computer in Firefox (Linux Mint), Chrome, Edge, or Brave to capture "${track.title}" at 320 kbps.`,
             url,
           });
@@ -1030,7 +1073,10 @@ export default function App() {
       const res = await fetch(`/api/youtube/search?query=${encodeURIComponent(trimmed)}&limit=20`);
       const data = (await res.json()) as {tracks?: Track[]; error?: string};
       if (!res.ok) throw new Error(data.error || 'Could not search YouTube.');
-      setYtResults(Array.isArray(data.tracks) ? data.tracks : []);
+      const results = Array.isArray(data.tracks) ? data.tracks : [];
+      setYtResults(results);
+      saveLastYouTubeSearch(trimmed, results);
+      setSearchHistory((prev) => saveSearchQuery(prev, trimmed, 'youtube'));
     } catch (err) {
       setYtError(err instanceof Error ? err.message : 'Unable to search YouTube right now.');
     } finally {
@@ -1481,7 +1527,7 @@ export default function App() {
             onClick={() => setView('listen')}
             className="font-display text-lg font-bold tracking-tight text-[#FAFAFA] whitespace-nowrap shrink-0"
           >
-            Nocturne
+            Noctune
           </button>
 
           <nav className="hidden items-center gap-7 lg:flex" aria-label="Main navigation">
@@ -1581,6 +1627,32 @@ export default function App() {
             <ListenView
               sourceTab={sourceTab}
               onSourceTabChange={setSourceTab}
+              easyView={easyView}
+              onToggleEasyView={() => setEasyView((v) => !v)}
+              searchHistory={searchHistory}
+              recentTracks={recentTracks}
+              onRunHistoryItem={(item) => {
+                setSourceTab(item.source);
+                if (item.source === 'youtube') {
+                  setYtQuery(item.query);
+                  void handleYouTubeSearch(item.query);
+                } else {
+                  setCatalogQuery(item.query);
+                }
+              }}
+              onRemoveHistoryItem={(item) =>
+                setSearchHistory((prev) => removeSearchQuery(prev, item.query, item.source))
+              }
+              onClearSearchHistory={() => setSearchHistory(clearSearchHistory())}
+              onRemoveRecentTrack={(trackId) =>
+                setRecentTracks((prev) => removeRecentTrack(prev, trackId))
+              }
+              onClearRecentTracks={() => setRecentTracks(clearRecentTracks())}
+              onResetYouTubeResults={() => {
+                setYtQuery('');
+                setYtResults([]);
+                saveLastYouTubeSearch('', []);
+              }}
               ytQuery={ytQuery}
               ytResults={ytResults}
               ytSearching={ytSearching}
@@ -1782,17 +1854,17 @@ export default function App() {
         />
       </div>
 
-      {/* Mobile Slim Mini-Player (56px) above 48px nav = 104px total sticky <= 15% cap */}
-      <div className="fixed bottom-[48px] left-0 right-0 z-30 h-[56px] border-t border-white/[0.08] bg-[#0E0E12]/95 backdrop-blur-md lg:hidden">
-        <div className="h-[2px] w-full bg-white/[0.06]" aria-hidden="true">
-          <div className="h-full bg-rose-500 transition-all duration-150" style={{width: `${mobilePct}%`}} />
+      {/* Mobile Slim Mini-Player (58px) above 52px nav = 110px total sticky */}
+      <div className="fixed bottom-[52px] left-0 right-0 z-30 h-[58px] border-t border-white/15 bg-[#101016]/95 backdrop-blur-md lg:hidden">
+        <div className="h-[3px] w-full bg-white/10" aria-hidden="true">
+          <div className="h-full bg-rose-400 transition-all duration-150" style={{width: `${mobilePct}%`}} />
         </div>
-        <div className="flex h-[54px] items-center justify-between gap-2 px-3">
+        <div className="flex h-[55px] items-center justify-between gap-2 px-3">
           <button
             type="button"
             onClick={() => activeTrack && setMobilePlayerOpen(true)}
             disabled={!activeTrack}
-            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+            className="flex min-w-0 flex-1 items-center gap-3 text-left"
           >
             {activeTrack ? (
               <CoverArt
@@ -1800,16 +1872,16 @@ export default function App() {
                 src={activeTrack.artworkUrl}
                 alt={activeTrack.title}
                 preferOfflineBlob={activeTrack.isOfflineCached}
-                className="h-9 w-9 rounded-lg"
+                className="h-10 w-10 rounded-lg"
               />
             ) : (
-              <div className="h-9 w-9 shrink-0 rounded-lg bg-white/[0.05]" />
+              <div className="h-10 w-10 shrink-0 rounded-lg bg-white/10" />
             )}
             <div className="min-w-0">
-              <p className="truncate text-xs font-medium text-zinc-100">
+              <p className="truncate text-sm font-semibold text-[#FAFAFA]">
                 {activeTrack ? activeTrack.title : 'Nothing playing'}
               </p>
-              <p className="truncate text-[11px] text-zinc-400">
+              <p className="truncate text-xs text-zinc-300">
                 {activeTrack ? activeTrack.artist : 'Search YouTube or Catalog'}
               </p>
             </div>
@@ -1820,7 +1892,7 @@ export default function App() {
               onClick={handlePlayToggle}
               disabled={!activeTrack}
               aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="flex h-11 w-11 items-center justify-center text-zinc-100 disabled:opacity-40"
+              className="flex h-11 w-11 items-center justify-center rounded-xl text-[#FAFAFA] hover:bg-white/10 disabled:opacity-45"
             >
               {isPlaying ? <Pause className="h-5 w-5 fill-current" /> : <Play className="h-5 w-5 translate-x-0.5 fill-current" />}
             </button>
@@ -1829,18 +1901,18 @@ export default function App() {
               onClick={handleNext}
               disabled={!activeTrack}
               aria-label="Next track"
-              className="flex h-11 w-11 items-center justify-center text-zinc-300 disabled:opacity-40"
+              className="flex h-11 w-11 items-center justify-center rounded-xl text-zinc-200 hover:bg-white/10 disabled:opacity-45"
             >
-              <SkipForward className="h-4 w-4 fill-current" />
+              <SkipForward className="h-5 w-5 fill-current" />
             </button>
           </div>
         </div>
       </div>
 
-      {/* Mobile 4-Tab Bottom Bar (48px) */}
+      {/* Mobile 4-Tab Bottom Bar (52px) */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed bottom-0 left-0 right-0 z-30 grid h-[48px] grid-cols-4 border-t border-white/[0.08] bg-[#0E0E12]/95 pb-safe backdrop-blur-md lg:hidden"
+        className="fixed bottom-0 left-0 right-0 z-30 grid h-[52px] grid-cols-4 border-t border-white/15 bg-[#0C0C11]/95 pb-safe backdrop-blur-md lg:hidden"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -1853,12 +1925,18 @@ export default function App() {
                 setView(item.id);
                 if (item.id === 'playlists') setSelectedPlaylistId(null);
               }}
-              className={`relative flex h-[48px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
-                active ? 'text-rose-400' : 'text-zinc-500'
+              className={`relative flex h-[52px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+                active ? 'text-rose-300' : 'text-zinc-300 hover:text-white'
               }`}
             >
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 left-4 right-4 h-[2px] rounded-full bg-rose-400"
+                />
+              )}
               <span className="relative">
-                <Icon className="h-[18px] w-[18px]" />
+                <Icon className="h-5 w-5" />
                 {item.id === 'record' && recorder.isRecording && (
                   <span className="absolute -right-1.5 -top-0.5 h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
                 )}

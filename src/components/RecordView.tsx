@@ -305,7 +305,7 @@ export function RecordView({
 
           <p className="mt-2.5 w-full max-w-md truncate px-1 text-xs text-zinc-400">
             {status === 'saving'
-              ? 'Saving audio to Nocturne player...'
+              ? 'Saving audio to Noctune player...'
               : status === 'requesting'
                 ? mode === 'tab'
                   ? 'Select this tab and check "Also share tab audio"...'
@@ -392,7 +392,7 @@ export function RecordView({
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-semibold text-emerald-200">
-                    Saved to Nocturne player
+                    Saved to Noctune player
                   </p>
                   <p className="truncate text-[11px] text-zinc-300">
                     {lastSavedRecording.title}
@@ -554,7 +554,7 @@ export function RecordView({
             <p className="text-[11px] leading-relaxed text-zinc-500">
               {mode === 'mic'
                 ? 'Phone recording uses your microphone. On a computer, use Tab Audio (Chrome/Edge/Brave) or System Monitor (Firefox on Linux Mint).'
-                : 'Keep this Nocturne tab selected and check "Also share tab audio" when prompted.'}
+                : 'Keep this Noctune tab selected and check "Also share tab audio" when prompted.'}
             </p>
           )}
         </div>

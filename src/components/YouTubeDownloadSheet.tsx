@@ -96,7 +96,7 @@ export function YouTubeDownloadSheet({
 
         <p className="mt-4 text-xs leading-relaxed text-zinc-400">
           Phone browsers can&apos;t open a desktop capture browser or pull audio straight from
-          YouTube. Send this song directly to Nocturne&apos;s{' '}
+          YouTube. Send this song directly to Noctune&apos;s{' '}
           <span className="text-zinc-200">Desktop Capture Studio</span> on a computer for clean
           320 kbps audio, or use an offline option right here:
         </p>
@@ -159,7 +159,7 @@ export function YouTubeDownloadSheet({
             <div className="min-w-0">
               <p className="text-xs font-semibold">Import audio file I already own</p>
               <p className="text-[11px] text-zinc-400">
-                Adds MP3, M4A, WAV, or FLAC straight to Nocturne
+                Adds MP3, M4A, WAV, or FLAC straight to Noctune
               </p>
             </div>
           </button>

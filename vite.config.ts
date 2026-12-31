@@ -21,10 +21,10 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'Nocturne',
-          short_name: 'Nocturne',
+          name: 'Noctune',
+          short_name: 'Noctune',
           description:
-            'Ad-free offline music player with open catalog streaming, local audio imports, YouTube embeds, and lock-screen controls.',
+            'Noctune — Ad-free offline music player with open catalog streaming, local audio imports, YouTube embeds, and lock-screen controls.',
           theme_color: '#09090B',
           background_color: '#09090B',
           display: 'standalone',

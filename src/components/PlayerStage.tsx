@@ -283,7 +283,7 @@ export function PlayerStage({
             <CoverArt
               trackId={track?.id || 'nocturne_idle'}
               src={track?.artworkUrl || null}
-              alt={track?.title || 'Nocturne player'}
+              alt={track?.title || 'Noctune player'}
               preferOfflineBlob={track?.isOfflineCached}
               className={
                 mode === 'mobile-sheet'
@@ -341,7 +341,7 @@ export function PlayerStage({
                       onClick={() => onDownload(track)}
                       title={
                         track.isDownloadable
-                          ? 'Save offline to Nocturne player'
+                          ? 'Save offline to Noctune player'
                           : 'Downloads disabled by artist'
                       }
                       aria-label="Save track offline"

@@ -53,10 +53,10 @@ export function useMediaSession({
         album:
           track.album ||
           (track.source === 'local'
-            ? 'Nocturne Offline'
+            ? 'Noctune Offline'
             : track.source === 'youtube'
               ? 'YouTube Audio'
-              : 'Nocturne Studio'),
+              : 'Noctune Studio'),
         artwork: [
           {src: resolvedArt, sizes: '192x192'},
           {src: resolvedArt, sizes: '512x512'},

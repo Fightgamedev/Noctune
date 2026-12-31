@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Compile Nocturne APK
+    name: Compile Noctune APK
     runs-on: ubuntu-latest
 
     steps:
@@ -35,36 +35,50 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Install Android API 35 platform & build tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
       - name: Install web dependencies
-        run: npm install --no-audit --no-fund
+        run: npm install --no-audit --no-fund --legacy-peer-deps
 
       - name: Build web app
         run: npm run build
 
-      - name: Install Capacitor CLI and Android platform
-        run: npm install --no-save --no-audit --no-fund @capacitor/core @capacitor/cli @capacitor/android
+      - name: Install Capacitor 7 CLI and Android platform
+        run: npm install --no-save --no-audit --no-fund --legacy-peer-deps @capacitor/core@7.6.11 @capacitor/cli@7.6.11 @capacitor/android@7.6.11
 
       - name: Configure optional backend server URL
         env:
-          NOCTURNE_SERVER_URL: ${{ vars.NOCTURNE_SERVER_URL }}
+          NOCTUNE_SERVER_URL: ${{ vars.NOCTUNE_SERVER_URL }}
         run: |
-          if [ -n "$NOCTURNE_SERVER_URL" ]; then
+          if [ -n "$NOCTUNE_SERVER_URL" ]; then
             node -e '
               const fs = require("fs");
               const cfg = JSON.parse(fs.readFileSync("capacitor.config.json", "utf8"));
-              const url = process.env.NOCTURNE_SERVER_URL.trim();
+              const url = process.env.NOCTUNE_SERVER_URL.trim();
               cfg.server = { url, cleartext: url.startsWith("http://") };
               fs.writeFileSync("capacitor.config.json", JSON.stringify(cfg, null, 2) + "\n");
               console.log("Configured Capacitor server URL:", url);
             '
           else
-            echo "Building standalone offline-bundled APK (no NOCTURNE_SERVER_URL variable set)."
+            echo "Building standalone offline-bundled APK (no NOCTUNE_SERVER_URL variable set)."
           fi
 
       - name: Add Android platform if missing
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
+          fi
+
+      - name: Generate Noctune Android app icons
+        continue-on-error: true
+        run: |
+          if [ -f "public/pwa-512x512.png" ]; then
+            mkdir -p resources
+            cp public/pwa-512x512.png resources/icon.png
+            npx --yes @capacitor/assets generate --android --iconBackgroundColor '#050507' --splashBackgroundColor '#050507'
           fi
 
       - name: Sync web assets to Android
@@ -105,17 +119,17 @@ jobs:
         run: ./gradlew assembleDebug --no-daemon
 
       - name: Prepare APK artifact
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Nocturne-debug.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Noctune-debug.apk
 
-      - name: Upload Nocturne-debug.apk artifact
+      - name: Upload Noctune-debug.apk artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Nocturne-debug-apk
-          path: Nocturne-debug.apk
+          name: Noctune-debug-apk
+          path: Noctune-debug.apk
           retention-days: 90
 
       - name: Attach APK to GitHub Release on version tags
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: Nocturne-debug.apk
+          files: Noctune-debug.apk

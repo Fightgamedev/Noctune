@@ -38,7 +38,7 @@ export function buildSafeAudioFilename(
       .replace(/\s+/g, ' ')
       .trim();
 
-  const safeTitle = cleanPart(title) || 'Nocturne Recording';
+  const safeTitle = cleanPart(title) || 'Noctune Recording';
   const safeArtist = artist ? cleanPart(artist) : '';
   const skipArtist =
     !safeArtist ||
@@ -48,7 +48,7 @@ export function buildSafeAudioFilename(
     safeTitle.toLowerCase().includes(safeArtist.toLowerCase());
 
   const base = skipArtist ? safeTitle : `${safeArtist} - ${safeTitle}`;
-  const trimmed = base.slice(0, 120).replace(/[. ]+$/, '') || 'Nocturne Recording';
+  const trimmed = base.slice(0, 120).replace(/[. ]+$/, '') || 'Noctune Recording';
   const ext = inferAudioExtension(mimeType);
   return `${trimmed}.${ext}`;
 }

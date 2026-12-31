@@ -117,7 +117,7 @@ export function DesktopCaptureBanner({
                       : isLinuxDesktop
                         ? 'Firefox on Linux Mint: click Capture and pick "Monitor of ..." (or set Firefox in pavucontrol → Recording) for clean digital audio.'
                         : 'Firefox desktop: click Capture and select your system Monitor/Loopback input for clean digital audio.'
-                    : 'Click once, keep this Nocturne tab selected, and check "Also share tab audio" to record cleanly and download the file automatically.'}
+                    : 'Click once, keep this Noctune tab selected, and check "Also share tab audio" to record cleanly and download the file automatically.'}
           </p>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -186,7 +186,7 @@ export function DesktopCaptureBanner({
           <div className="flex min-w-0 items-center gap-2 text-xs text-emerald-200">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
             <span className="truncate">
-              Saved to Nocturne player
+              Saved to Noctune player
               {savedCopy.fileSizeBytes ? ` (${formatBytes(savedCopy.fileSizeBytes)})` : ''}
             </span>
           </div>

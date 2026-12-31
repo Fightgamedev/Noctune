@@ -1,8 +1,10 @@
 import {
   AlertCircle,
+  ArrowLeft,
   Bookmark,
   BookmarkCheck,
   CircleDot,
+  Clock,
   Download,
   ListPlus,
   Loader2,
@@ -11,16 +13,31 @@ import {
   RefreshCw,
   Search,
   Square,
+  Trash2,
+  Type,
   X,
 } from 'lucide-react';
 import type {FormEvent} from 'react';
 import {DISCOVER_GENRES, formatDuration} from '../lib/constants';
+import type {SearchHistoryItem} from '../lib/searchHistory';
 import type {Track} from '../types/music';
 import {CoverArt} from './CoverArt';
 
 interface ListenViewProps {
   sourceTab: 'youtube' | 'catalog';
   onSourceTabChange: (tab: 'youtube' | 'catalog') => void;
+  // Accessibility
+  easyView: boolean;
+  onToggleEasyView: () => void;
+  // Search history & recent tracks
+  searchHistory: SearchHistoryItem[];
+  recentTracks: Track[];
+  onRunHistoryItem: (item: SearchHistoryItem) => void;
+  onRemoveHistoryItem: (item: SearchHistoryItem) => void;
+  onClearSearchHistory: () => void;
+  onRemoveRecentTrack: (trackId: string) => void;
+  onClearRecentTracks: () => void;
+  onResetYouTubeResults: () => void;
   // YouTube props
   ytQuery: string;
   ytResults: Track[];
@@ -60,7 +77,14 @@ interface ListenViewProps {
   onOpenDownloads: () => void;
 }
 
-const QUICK_ARTISTS = ['Sticky Fingers', 'Tame Impala', 'Khruangbin', 'Arctic Monkeys', 'Lofi Beats'];
+const QUICK_ARTISTS = [
+  'Sticky Fingers',
+  'Tame Impala',
+  'Khruangbin',
+  'Arctic Monkeys',
+  'Lofi Beats',
+  'Acoustic Chill',
+];
 
 function looksLikeYouTubeUrl(val: string): boolean {
   const lower = val.trim().toLowerCase();
@@ -74,6 +98,16 @@ function looksLikeYouTubeUrl(val: string): boolean {
 export function ListenView({
   sourceTab,
   onSourceTabChange,
+  easyView,
+  onToggleEasyView,
+  searchHistory,
+  recentTracks,
+  onRunHistoryItem,
+  onRemoveHistoryItem,
+  onClearSearchHistory,
+  onRemoveRecentTrack,
+  onClearRecentTracks,
+  onResetYouTubeResults,
   ytQuery,
   ytResults,
   ytSearching,
@@ -139,45 +173,298 @@ export function ListenView({
   const tracks = sourceTab === 'youtube' ? ytResults : filteredCatalog;
   const isLoading = sourceTab === 'youtube' ? ytSearching : catalogLoading;
   const error = sourceTab === 'youtube' ? ytError : catalogError;
+  const tabHistory = searchHistory.filter((item) => item.source === sourceTab);
+  const recentTabTracks =
+    sourceTab === 'youtube'
+      ? recentTracks.filter((t) => t.source === 'youtube')
+      : recentTracks.filter((t) => t.source === 'audius');
+
+  const renderTrackRow = (track: Track, list: Track[], showRemoveRecent = false) => {
+    const active = activeTrackId === track.id;
+    const isSaved = savedIds.has(track.id);
+    const isDownloading = downloadingIds.has(track.id);
+    const hasOfflineCopy = recordedTitleKeys.has(track.title.trim().toLowerCase());
+
+    return (
+      <div
+        key={`${showRemoveRecent ? 'recent_' : ''}${track.id}`}
+        className={`group flex min-h-[76px] items-center gap-3 rounded-2xl px-2.5 py-2.5 transition-colors sm:gap-4 sm:px-3 ${
+          active
+            ? 'border border-rose-500/45 bg-rose-500/[0.1]'
+            : 'border border-transparent hover:bg-white/[0.06]'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => onPlayTrack(track, list)}
+          aria-label={active && isPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
+          className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+        >
+          <CoverArt
+            trackId={track.id}
+            src={track.artworkUrl}
+            alt={track.title}
+            preferOfflineBlob={track.isOfflineCached}
+            className="h-14 w-14 rounded-xl"
+          />
+          <span
+            className={`absolute inset-0 flex items-center justify-center rounded-xl bg-black/55 transition-opacity ${
+              active
+                ? 'opacity-100'
+                : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+            }`}
+          >
+            {active && isPlaying ? (
+              <Pause className="h-5 w-5 fill-rose-300 text-rose-300" />
+            ) : (
+              <Play className="h-5 w-5 translate-x-0.5 fill-white text-white" />
+            )}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onPlayTrack(track, list)}
+          className="min-w-0 flex-1 text-left focus-visible:outline-none"
+        >
+          <p
+            className={`truncate text-base font-semibold leading-snug ${
+              active ? 'text-rose-300' : 'text-[#FAFAFA]'
+            }`}
+          >
+            {track.title}
+          </p>
+          <p className="mt-0.5 truncate text-sm text-zinc-300">
+            <span>{track.artist}</span>
+            <span aria-hidden="true" className="mx-1.5 text-zinc-500">
+              ·
+            </span>
+            <span
+              className={
+                active && isPlaying
+                  ? 'font-semibold text-rose-300'
+                  : track.isOfflineCached || hasOfflineCopy
+                    ? 'font-medium text-emerald-300'
+                    : 'text-zinc-300'
+              }
+            >
+              {active && isPlaying
+                ? 'Playing'
+                : track.isOfflineCached || hasOfflineCopy
+                  ? 'Saved offline'
+                  : track.source === 'youtube'
+                    ? 'Audio only'
+                    : track.isDownloadable
+                      ? 'Free download'
+                      : track.genre}
+            </span>
+            {track.duration > 0 && (
+              <>
+                <span aria-hidden="true" className="mx-1.5 hidden text-zinc-500 sm:inline">
+                  ·
+                </span>
+                <span className="hidden font-mono tabular-nums text-zinc-300 sm:inline">
+                  {formatDuration(track.duration)}
+                </span>
+              </>
+            )}
+          </p>
+        </button>
+
+        <div className="flex shrink-0 items-center gap-1">
+          {!showRemoveRecent && (
+            <button
+              type="button"
+              onClick={() =>
+                active && isRecording ? onStopRecording() : onRecordTrack(track, list)
+              }
+              title={
+                active && isRecording
+                  ? 'Stop & save recording offline'
+                  : 'Record from start (0:00) and play'
+              }
+              aria-label={
+                active && isRecording
+                  ? `Stop recording ${track.title}`
+                  : `Record ${track.title} from start`
+              }
+              className={`flex h-11 w-11 items-center justify-center rounded-xl border transition-colors ${
+                active && isRecording
+                  ? 'border-rose-400/60 bg-rose-500/25 text-rose-200 hover:bg-rose-500/35'
+                  : 'border-white/10 bg-white/[0.04] text-zinc-200 hover:border-rose-400/50 hover:bg-white/10 hover:text-rose-300'
+              }`}
+            >
+              {active && isRecording ? (
+                <Square className="h-4 w-4 fill-current" />
+              ) : (
+                <CircleDot className="h-5 w-5" />
+              )}
+            </button>
+          )}
+
+          {track.source === 'youtube' ? (
+            <>
+              <button
+                type="button"
+                onClick={() => onQuickDownloadYouTube(track, list)}
+                title={
+                  hasOfflineCopy
+                    ? 'Download saved audio file to device'
+                    : 'Save offline & download audio file'
+                }
+                aria-label={
+                  hasOfflineCopy
+                    ? `Download saved audio file for ${track.title}`
+                    : `Save or download ${track.title}`
+                }
+                className={`flex h-11 w-11 items-center justify-center rounded-xl border transition-colors ${
+                  hasOfflineCopy
+                    ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                    : 'border-white/10 bg-white/[0.04] text-zinc-100 hover:border-emerald-400/50 hover:bg-white/10 hover:text-emerald-300'
+                }`}
+              >
+                <Download className="h-5 w-5" />
+              </button>
+
+              {!showRemoveRecent && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    isSaved ? onDeleteSavedYouTube(track) : void onSaveYouTubeTrack(track)
+                  }
+                  title={isSaved ? 'Remove saved YouTube link' : 'Bookmark YouTube link'}
+                  aria-label={isSaved ? `Unsave ${track.title}` : `Save ${track.title}`}
+                  className={`hidden h-11 w-11 items-center justify-center rounded-xl border transition-colors sm:flex ${
+                    isSaved
+                      ? 'border-rose-400/50 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
+                      : 'border-white/10 bg-white/[0.04] text-zinc-200 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  {isSaved ? (
+                    <BookmarkCheck className="h-5 w-5" />
+                  ) : (
+                    <Bookmark className="h-5 w-5" />
+                  )}
+                </button>
+              )}
+            </>
+          ) : track.isOfflineCached ? (
+            <button
+              type="button"
+              onClick={() => onExportFile(track)}
+              title="Download audio file to device"
+              aria-label={`Download ${track.title} audio file`}
+              className="flex h-11 w-11 items-center justify-center rounded-xl border border-emerald-400/50 bg-emerald-500/15 text-emerald-300 transition-colors hover:bg-emerald-500/25"
+            >
+              <Download className="h-5 w-5" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={isDownloading || !track.isDownloadable}
+              onClick={() => onDownload(track)}
+              title={
+                track.isDownloadable ? 'Save offline to device' : 'Downloads disabled by artist'
+              }
+              aria-label={`Download ${track.title}`}
+              className={`flex h-11 w-11 items-center justify-center rounded-xl border transition-colors ${
+                track.isDownloadable
+                  ? 'border-white/10 bg-white/[0.04] text-zinc-100 hover:border-emerald-400/50 hover:bg-white/10 hover:text-emerald-300'
+                  : 'cursor-not-allowed border-white/[0.06] bg-white/[0.02] text-zinc-600'
+              }`}
+            >
+              {isDownloading ? (
+                <Loader2 className="h-5 w-5 animate-spin text-rose-400" />
+              ) : (
+                <Download className="h-5 w-5" />
+              )}
+            </button>
+          )}
+
+          {showRemoveRecent ? (
+            <button
+              type="button"
+              onClick={() => onRemoveRecentTrack(track.id)}
+              aria-label={`Remove ${track.title} from recent songs`}
+              title="Remove from recent"
+              className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onAddToPlaylist(track)}
+              aria-label={`Add ${track.title} to playlist`}
+              title="Add to playlist"
+              className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-zinc-200 hover:bg-white/10 hover:text-white"
+            >
+              <ListPlus className="h-5 w-5" />
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-6">
-      {/* Search-First Command Bar */}
+      {/* Header + Large Text Accessibility Toggle */}
       <section className="space-y-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-zinc-100 sm:text-3xl">
-            Listen
-          </h1>
-          <p className="mt-1 text-sm text-zinc-400">
-            {sourceTab === 'youtube'
-              ? 'Audio-only YouTube search — no video displayed. Paste any YouTube link or search an artist.'
-              : 'Ad-free open-catalog streaming with direct offline downloads and lock-screen playback.'}
-          </p>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-bold tracking-tight text-[#FAFAFA] sm:text-3xl">
+              Listen
+            </h1>
+            <p className="mt-1 text-sm leading-relaxed text-zinc-300 sm:text-base">
+              {sourceTab === 'youtube'
+                ? 'Search any song or paste a YouTube link. Audio only — no video.'
+                : 'Stream ad-free music and download songs for offline listening.'}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onToggleEasyView}
+            aria-pressed={easyView}
+            className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-colors whitespace-nowrap ${
+              easyView
+                ? 'border-white bg-[#FAFAFA] text-[#050507]'
+                : 'border-white/20 bg-[#14141A] text-zinc-100 hover:bg-white/10'
+            }`}
+          >
+            <Type className="h-4 w-4 shrink-0" />
+            <span>{easyView ? 'Large On' : 'Large Text'}</span>
+          </button>
         </div>
 
-        <form onSubmit={handleFormSubmit} className="flex gap-2.5">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+        {/* High-Contrast Search Bar */}
+        <form onSubmit={handleFormSubmit} className="flex items-stretch gap-2.5">
+          <div className="relative flex-1 min-w-0">
+            <Search
+              className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-zinc-200"
+              aria-hidden="true"
+            />
             <input
               type="search"
               value={currentQuery}
               onChange={(e) => setCurrentQuery(e.target.value)}
               placeholder={
                 sourceTab === 'youtube'
-                  ? 'Search Sticky Fingers, songs, or paste a YouTube URL...'
-                  : 'Search ad-free catalog artists or tracks...'
+                  ? 'Search song or artist...'
+                  : 'Search catalog songs...'
               }
               aria-label="Search music"
-              className="min-h-[48px] w-full rounded-2xl border border-white/[0.08] bg-[#0E0E12] pl-11 pr-10 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-rose-500/60 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+              className="min-h-[56px] w-full rounded-2xl border-2 border-white/20 bg-[#121218] pl-12 pr-12 text-base font-medium text-[#FAFAFA] placeholder:text-zinc-400 focus:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-400/35"
             />
             {currentQuery && (
               <button
                 type="button"
                 onClick={() => setCurrentQuery('')}
-                aria-label="Clear search"
-                className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-xl text-zinc-400 hover:bg-white/10 hover:text-zinc-100"
+                aria-label="Clear search text"
+                className="absolute right-1.5 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-xl text-zinc-200 hover:bg-white/15 hover:text-white"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5" />
               </button>
             )}
           </div>
@@ -186,367 +473,273 @@ export function ListenView({
             <button
               type="submit"
               disabled={ytSearching || !ytQuery.trim()}
-              className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#FAFAFA] px-5 text-sm font-semibold text-[#050507] transition-colors hover:bg-white disabled:opacity-45 whitespace-nowrap"
+              className="inline-flex min-h-[56px] min-w-[100px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#FAFAFA] px-5 text-base font-bold text-[#050507] transition-colors hover:bg-white disabled:bg-zinc-300 disabled:text-zinc-800 whitespace-nowrap"
             >
-              {ytSearching ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Search'}
+              {ytSearching ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Search'}
             </button>
           )}
         </form>
 
-        {/* Source Segmented Switch & Filters */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 rounded-xl bg-[#0E0E12] p-1 border border-white/[0.06]">
-            <button
-              type="button"
-              onClick={() => onSourceTabChange('youtube')}
-              className={`min-h-[36px] rounded-lg px-4 text-xs font-medium transition-colors whitespace-nowrap ${
-                sourceTab === 'youtube'
-                  ? 'bg-white/[0.12] text-zinc-100'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              YouTube Audio
-            </button>
-            <button
-              type="button"
-              onClick={() => onSourceTabChange('catalog')}
-              className={`min-h-[36px] rounded-lg px-4 text-xs font-medium transition-colors whitespace-nowrap ${
-                sourceTab === 'catalog'
-                  ? 'bg-white/[0.12] text-zinc-100'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              Open Catalog
-            </button>
-          </div>
-
-          {sourceTab === 'catalog' ? (
-            <button
-              type="button"
-              onClick={onToggleDownloadableOnly}
-              aria-pressed={downloadableOnly}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors whitespace-nowrap ${
-                downloadableOnly
-                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                  : 'border-white/[0.08] bg-[#0E0E12] text-zinc-400 hover:text-zinc-100'
-              }`}
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>Offline-ready{downloadableCount > 0 ? ` (${downloadableCount})` : ''}</span>
-            </button>
-          ) : (
-            tracks.length > 0 && (
-              <button
-                type="button"
-                onClick={() => onPlayTrack(tracks[0], tracks)}
-                className="text-xs font-medium text-rose-400 hover:text-rose-300 whitespace-nowrap"
-              >
-                Play all ({tracks.length})
-              </button>
-            )
-          )}
+        {/* Bold Full-Width Source Switch */}
+        <div
+          className="grid grid-cols-2 gap-1.5 rounded-2xl border border-white/15 bg-[#111117] p-1.5"
+          role="tablist"
+          aria-label="Music source"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sourceTab === 'youtube'}
+            onClick={() => onSourceTabChange('youtube')}
+            className={`min-h-[48px] rounded-xl px-4 text-sm font-bold transition-colors whitespace-nowrap sm:text-base ${
+              sourceTab === 'youtube'
+                ? 'bg-[#FAFAFA] text-[#050507]'
+                : 'text-zinc-200 hover:bg-white/[0.08] hover:text-white'
+            }`}
+          >
+            YouTube Audio
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sourceTab === 'catalog'}
+            onClick={() => onSourceTabChange('catalog')}
+            className={`min-h-[48px] rounded-xl px-4 text-sm font-bold transition-colors whitespace-nowrap sm:text-base ${
+              sourceTab === 'catalog'
+                ? 'bg-[#FAFAFA] text-[#050507]'
+                : 'text-zinc-200 hover:bg-white/[0.08] hover:text-white'
+            }`}
+          >
+            Open Catalog
+          </button>
         </div>
 
-        {/* Genre Bar for Open Catalog */}
-        {sourceTab === 'catalog' && !catalogQuery && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            {DISCOVER_GENRES.map((genre) => {
-              const active = catalogGenre === genre;
-              return (
-                <button
-                  key={genre}
-                  type="button"
-                  onClick={() => onCatalogGenreChange(genre)}
-                  className={`min-h-[34px] rounded-lg px-3 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-[#FAFAFA] text-[#050507]'
-                      : 'bg-[#0E0E12] text-zinc-400 hover:bg-[#16161C] hover:text-zinc-100'
-                  }`}
-                >
-                  {genre}
-                </button>
-              );
-            })}
+        {/* Source-Specific Controls */}
+        {sourceTab === 'catalog' && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <button
+                type="button"
+                onClick={onToggleDownloadableOnly}
+                aria-pressed={downloadableOnly}
+                className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-4 text-sm font-semibold transition-colors whitespace-nowrap ${
+                  downloadableOnly
+                    ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                    : 'border-white/20 bg-[#121218] text-zinc-100 hover:bg-white/10'
+                }`}
+              >
+                <Download className="h-4 w-4" />
+                <span>
+                  Offline-ready{downloadableCount > 0 ? ` (${downloadableCount})` : ''}
+                </span>
+              </button>
+            </div>
+
+            {!catalogQuery && (
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                {DISCOVER_GENRES.map((genre) => {
+                  const active = catalogGenre === genre;
+                  return (
+                    <button
+                      key={genre}
+                      type="button"
+                      onClick={() => onCatalogGenreChange(genre)}
+                      className={`min-h-[44px] rounded-xl border px-4 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                        active
+                          ? 'border-white bg-[#FAFAFA] text-[#050507]'
+                          : 'border-white/15 bg-[#121218] text-zinc-200 hover:bg-white/10 hover:text-white'
+                      }`}
+                    >
+                      {genre}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </section>
 
-      {/* Offline state */}
+      {/* Offline Notice */}
       {!isOnline ? (
-        <div className="rounded-2xl border border-white/[0.07] bg-[#0E0E12] p-8 text-center">
-          <h2 className="text-base font-semibold text-zinc-100">You&apos;re offline</h2>
-          <p className="mx-auto mt-1.5 max-w-sm text-sm text-zinc-400">
-            Streaming search needs a connection. Your downloaded tracks and local audio files are
-            ready to play.
+        <div className="rounded-2xl border border-white/15 bg-[#121218] p-7 text-center">
+          <h2 className="text-xl font-bold text-[#FAFAFA]">You&apos;re offline</h2>
+          <p className="mx-auto mt-2 max-w-md text-base leading-relaxed text-zinc-200">
+            Search needs an internet connection. Your saved songs and recordings are ready right
+            now.
           </p>
           <button
             type="button"
             onClick={onOpenDownloads}
-            className="mt-5 min-h-[44px] rounded-xl bg-[#FAFAFA] px-5 text-sm font-semibold text-[#050507] hover:bg-white"
+            className="mt-5 min-h-[50px] rounded-xl bg-[#FAFAFA] px-6 text-base font-bold text-[#050507] hover:bg-white"
           >
             Open Downloads
           </button>
         </div>
       ) : error ? (
-        <div className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#0E0E12] p-5 sm:flex-row sm:items-center">
+        <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-rose-400/40 bg-rose-500/[0.1] p-5 sm:flex-row sm:items-center">
           <div className="flex items-start gap-3">
-            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
-            <p className="text-sm text-zinc-300">{error}</p>
+            <AlertCircle className="mt-0.5 h-6 w-6 shrink-0 text-rose-300" />
+            <p className="text-base font-medium text-zinc-100">{error}</p>
           </div>
           {sourceTab === 'catalog' && (
             <button
               type="button"
               onClick={onCatalogRetry}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-white/10 px-3.5 text-xs font-medium text-zinc-100 hover:bg-white/15"
+              className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-[#FAFAFA] px-5 text-sm font-bold text-[#050507] hover:bg-white"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshCw className="h-4 w-4" />
               Retry
             </button>
           )}
         </div>
       ) : isLoading ? (
-        <div className="divide-y divide-white/[0.05]">
-          {Array.from({length: 7}).map((_, i) => (
-            <div key={i} className="flex h-[68px] items-center gap-3.5 px-2">
-              <div className="h-12 w-12 shrink-0 animate-pulse rounded-xl bg-white/[0.05]" />
-              <div className="flex-1 space-y-2">
-                <div className="h-3.5 w-48 animate-pulse rounded bg-white/[0.07]" />
-                <div className="h-3 w-28 animate-pulse rounded bg-white/[0.04]" />
+        <div className="space-y-2">
+          {Array.from({length: 6}).map((_, i) => (
+            <div key={i} className="flex h-[76px] items-center gap-3.5 px-3">
+              <div className="h-14 w-14 shrink-0 animate-pulse rounded-xl bg-white/[0.1]" />
+              <div className="flex-1 space-y-2.5">
+                <div className="h-4 w-52 animate-pulse rounded bg-white/[0.12]" />
+                <div className="h-3.5 w-32 animate-pulse rounded bg-white/[0.08]" />
               </div>
-              <div className="hidden h-3 w-10 animate-pulse rounded bg-white/[0.04] sm:block" />
             </div>
           ))}
         </div>
       ) : tracks.length === 0 ? (
-        <div className="rounded-2xl border border-white/[0.07] bg-[#0E0E12] p-8 text-center sm:p-10">
+        <div className="space-y-8">
+          {/* Remembered Searches */}
+          {tabHistory.length > 0 && (
+            <section className="space-y-3" aria-label="Recent searches">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-lg font-bold text-[#FAFAFA]">Recent searches</h2>
+                <button
+                  type="button"
+                  onClick={onClearSearchHistory}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-zinc-300 hover:bg-white/10 hover:text-white"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  <span>Clear</span>
+                </button>
+              </div>
+
+              <div className="divide-y divide-white/10 border-t border-b border-white/10">
+                {tabHistory.map((item) => (
+                  <div
+                    key={`${item.source}_${item.query}`}
+                    className="flex min-h-[56px] items-center gap-2 py-1"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onRunHistoryItem(item)}
+                      className="flex min-h-[48px] min-w-0 flex-1 items-center gap-3.5 rounded-xl px-2 text-left transition-colors hover:bg-white/[0.07]"
+                    >
+                      <Clock className="h-5 w-5 shrink-0 text-zinc-300" aria-hidden="true" />
+                      <span className="truncate text-base font-medium text-[#FAFAFA]">
+                        {item.query}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveHistoryItem(item)}
+                      aria-label={`Remove "${item.query}" from recent searches`}
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-300 hover:bg-white/10 hover:text-white"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Recently Played from Search */}
+          {recentTabTracks.length > 0 && (
+            <section className="space-y-3" aria-label="Recently played songs">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-lg font-bold text-[#FAFAFA]">Recently played</h2>
+                <button
+                  type="button"
+                  onClick={onClearRecentTracks}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-zinc-300 hover:bg-white/10 hover:text-white"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  <span>Clear</span>
+                </button>
+              </div>
+              <div className="space-y-1">
+                {recentTabTracks.map((track) => renderTrackRow(track, recentTabTracks, true))}
+              </div>
+            </section>
+          )}
+
+          {/* Clean Balanced Quick Picks (no orphan button, no heavy bordered box) */}
           {sourceTab === 'youtube' ? (
-            <>
-              <h2 className="text-base font-semibold text-zinc-100">
-                Search any artist or song on YouTube
+            <section className="space-y-3">
+              <h2 className="text-lg font-bold text-[#FAFAFA]">
+                {tabHistory.length > 0 || recentTabTracks.length > 0
+                  ? 'Try searching'
+                  : 'Quick picks'}
               </h2>
-              <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-zinc-400">
-                Plays audio only with no video frame displayed. Tap Pocket Mode in the player to
-                dim your screen while keeping YouTube audio playing.
-              </p>
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {QUICK_ARTISTS.map((artist) => (
                   <button
                     key={artist}
                     type="button"
                     onClick={() => handleQuickArtist(artist)}
-                    className="min-h-[38px] rounded-xl border border-white/[0.08] bg-white/[0.04] px-3.5 text-xs font-medium text-zinc-200 transition-colors hover:border-white/[0.18] hover:bg-white/[0.08]"
+                    className="flex min-h-[54px] items-center justify-center rounded-2xl border border-white/15 bg-[#14141B] px-4 text-center text-base font-semibold text-[#FAFAFA] transition-colors hover:border-white/35 hover:bg-[#1E1E28]"
                   >
-                    {artist}
+                    <span className="truncate">{artist}</span>
                   </button>
                 ))}
               </div>
-            </>
-          ) : (
-            <>
-              <h2 className="text-base font-semibold text-zinc-100">No matching tracks found</h2>
-              <p className="mt-1.5 text-xs text-zinc-400">
-                Try another genre, disable Offline-ready, or import your own audio in Downloads.
+              <p className="pt-1 text-sm leading-relaxed text-zinc-300">
+                Tip: Songs you search and play are saved here automatically so you can replay them
+                in one tap.
               </p>
-            </>
+            </section>
+          ) : (
+            <div className="rounded-2xl border border-white/15 bg-[#121218] p-7 text-center">
+              <h2 className="text-xl font-bold text-[#FAFAFA]">No matching songs</h2>
+              <p className="mt-2 text-base text-zinc-200">
+                Try another genre, turn off Offline-ready, or import audio files in Downloads.
+              </p>
+            </div>
           )}
         </div>
       ) : (
-        <div className="divide-y divide-white/[0.05]">
-          {tracks.map((track) => {
-            const active = activeTrackId === track.id;
-            const isSaved = savedIds.has(track.id);
-            const isDownloading = downloadingIds.has(track.id);
-            const hasOfflineCopy = recordedTitleKeys.has(track.title.trim().toLowerCase());
-
-            return (
-              <div
-                key={track.id}
-                className={`group flex min-h-[68px] items-center gap-3 rounded-xl px-2 py-2 transition-colors sm:gap-3.5 ${
-                  active ? 'bg-white/[0.06]' : 'hover:bg-white/[0.03]'
-                }`}
-              >
+        <section className="space-y-3">
+          {/* Results Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
+            <div className="flex items-center gap-3">
+              {sourceTab === 'youtube' && (
                 <button
                   type="button"
-                  onClick={() => onPlayTrack(track, tracks)}
-                  aria-label={active && isPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
-                  className="relative flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                  onClick={onResetYouTubeResults}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#121218] px-3.5 text-sm font-semibold text-zinc-100 hover:bg-white/10 whitespace-nowrap"
                 >
-                  <CoverArt
-                    trackId={track.id}
-                    src={track.artworkUrl}
-                    alt={track.title}
-                    preferOfflineBlob={track.isOfflineCached}
-                    className="h-12 w-12 rounded-xl"
-                  />
-                  <span
-                    className={`absolute inset-0 flex items-center justify-center rounded-xl bg-black/55 transition-opacity ${
-                      active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
-                    }`}
-                  >
-                    {active && isPlaying ? (
-                      <Pause className="h-4 w-4 fill-rose-400 text-rose-400" />
-                    ) : (
-                      <Play className="h-4 w-4 translate-x-0.5 fill-white text-white" />
-                    )}
-                  </span>
+                  <ArrowLeft className="h-4 w-4" />
+                  <span>Recent</span>
                 </button>
+              )}
+              <span className="text-sm font-medium text-zinc-200 tabular-nums">
+                {tracks.length} {tracks.length === 1 ? 'song' : 'songs'}
+              </span>
+            </div>
 
-                <button
-                  type="button"
-                  onClick={() => onPlayTrack(track, tracks)}
-                  className="min-w-0 flex-1 text-left focus-visible:outline-none"
-                >
-                  <p
-                    className={`truncate text-sm font-medium sm:text-[15px] ${
-                      active ? 'text-rose-400' : 'text-zinc-100'
-                    }`}
-                  >
-                    {track.title}
-                  </p>
-                  <p className="mt-0.5 truncate text-xs text-zinc-400">
-                    {track.artist}
-                    <span aria-hidden="true" className="mx-1.5 text-zinc-600">
-                      ·
-                    </span>
-                    <span className={track.isOfflineCached ? 'text-emerald-400' : 'text-zinc-500'}>
-                      {track.isOfflineCached
-                        ? 'Offline'
-                        : track.source === 'youtube'
-                          ? 'Audio only'
-                          : track.isDownloadable
-                            ? 'Downloadable'
-                            : track.genre}
-                    </span>
-                  </p>
-                </button>
+            <button
+              type="button"
+              onClick={() => onPlayTrack(tracks[0], tracks)}
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-rose-500 px-4 text-sm font-bold text-white hover:bg-rose-400 whitespace-nowrap"
+            >
+              <Play className="h-4 w-4 fill-current" />
+              <span>Play all</span>
+            </button>
+          </div>
 
-                {track.duration > 0 && (
-                  <span className="hidden shrink-0 font-mono text-xs tabular-nums text-zinc-500 sm:inline">
-                    {formatDuration(track.duration)}
-                  </span>
-                )}
-
-                <div className="flex shrink-0 items-center gap-0.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      active && isRecording ? onStopRecording() : onRecordTrack(track, tracks)
-                    }
-                    title={
-                      active && isRecording
-                        ? 'Stop & save recording offline'
-                        : 'Record from start (0:00) and play'
-                    }
-                    aria-label={
-                      active && isRecording
-                        ? `Stop recording ${track.title}`
-                        : `Record ${track.title} from start`
-                    }
-                    className={`flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
-                      active && isRecording
-                        ? 'bg-rose-500/20 text-rose-400 hover:bg-rose-500/30'
-                        : 'text-zinc-400 hover:bg-white/10 hover:text-rose-400'
-                    }`}
-                  >
-                    {active && isRecording ? (
-                      <Square className="h-3.5 w-3.5 fill-current" />
-                    ) : (
-                      <CircleDot className="h-4 w-4" />
-                    )}
-                  </button>
-
-                  {track.source === 'youtube' ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => onQuickDownloadYouTube(track, tracks)}
-                        title={
-                          hasOfflineCopy
-                            ? 'Download saved audio file to device'
-                            : 'Save offline & download audio file'
-                        }
-                        aria-label={
-                          hasOfflineCopy
-                            ? `Download saved audio file for ${track.title}`
-                            : `Save or download ${track.title}`
-                        }
-                        className={`flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
-                          hasOfflineCopy
-                            ? 'text-emerald-400 hover:bg-emerald-500/10 hover:text-emerald-300'
-                            : 'text-zinc-300 hover:bg-white/10 hover:text-emerald-400'
-                        }`}
-                      >
-                        <Download className="h-4 w-4" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          isSaved ? onDeleteSavedYouTube(track) : void onSaveYouTubeTrack(track)
-                        }
-                        title={isSaved ? 'Remove saved YouTube link' : 'Bookmark YouTube link'}
-                        aria-label={isSaved ? `Unsave ${track.title}` : `Save ${track.title}`}
-                        className={`hidden h-10 w-10 items-center justify-center rounded-lg transition-colors sm:flex ${
-                          isSaved
-                            ? 'text-rose-400 hover:bg-white/10'
-                            : 'text-zinc-400 hover:bg-white/10 hover:text-zinc-100'
-                        }`}
-                      >
-                        {isSaved ? (
-                          <BookmarkCheck className="h-4 w-4" />
-                        ) : (
-                          <Bookmark className="h-4 w-4" />
-                        )}
-                      </button>
-                    </>
-                  ) : track.isOfflineCached ? (
-                    <button
-                      type="button"
-                      onClick={() => onExportFile(track)}
-                      title="Download audio file to device"
-                      aria-label={`Download ${track.title} audio file`}
-                      className="flex h-10 w-10 items-center justify-center rounded-lg text-emerald-400 transition-colors hover:bg-emerald-500/10 hover:text-emerald-300"
-                    >
-                      <Download className="h-4 w-4" />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={isDownloading || !track.isDownloadable}
-                      onClick={() => onDownload(track)}
-                      title={
-                        track.isDownloadable
-                          ? 'Save offline to device'
-                          : 'Downloads disabled by artist'
-                      }
-                      aria-label={`Download ${track.title}`}
-                      className={`flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
-                        track.isDownloadable
-                          ? 'text-zinc-400 hover:bg-white/10 hover:text-emerald-400'
-                          : 'cursor-not-allowed text-zinc-700'
-                      }`}
-                    >
-                      {isDownloading ? (
-                        <Loader2 className="h-4 w-4 animate-spin text-rose-400" />
-                      ) : (
-                        <Download className="h-4 w-4" />
-                      )}
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => onAddToPlaylist(track)}
-                    aria-label={`Add ${track.title} to playlist`}
-                    className="flex h-10 w-10 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/10 hover:text-zinc-100"
-                  >
-                    <ListPlus className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+          <div className="space-y-1.5">
+            {tracks.map((track) => renderTrackRow(track, tracks, false))}
+          </div>
+        </section>
       )}
     </div>
   );

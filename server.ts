@@ -17,7 +17,7 @@ const AUDIUS_HOSTS = [
   'https://api.audius.co',
   'https://discoveryprovider.audius.co',
 ];
-const APP_NAME = 'NocturneMusicPlayer';
+const APP_NAME = 'NoctuneMusicPlayer';
 const TRACK_ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
 const YOUTUBE_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
 const ALLOWED_GENRES = new Set([
@@ -295,7 +295,7 @@ function sanitizeHeaderText(raw: string | undefined, fallback: string, maxLen: n
 
 function sanitizeDownloadFilename(raw: string): string {
   const cleaned = raw.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, '_').replace(/\s+/g, ' ').trim();
-  return (cleaned || 'nocturne-audio.ogg').slice(0, 140);
+  return (cleaned || 'noctune-audio.ogg').slice(0, 140);
 }
 
 function createTransferCode(): string {
@@ -397,13 +397,13 @@ async function createServer() {
       );
       const artist = sanitizeHeaderText(
         typeof req.headers['x-track-artist'] === 'string' ? req.headers['x-track-artist'] : undefined,
-        'Nocturne Transfer',
+        'Noctune Transfer',
         100
       );
       const filename = sanitizeDownloadFilename(
         sanitizeHeaderText(
           typeof req.headers['x-file-name'] === 'string' ? req.headers['x-file-name'] : undefined,
-          'nocturne-track.ogg',
+          'noctune-track.ogg',
           140
         )
       );
@@ -842,7 +842,7 @@ async function createServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Nocturne server listening on http://localhost:${PORT}`);
+    console.log(`Noctune server listening on http://localhost:${PORT}`);
   });
 }
 

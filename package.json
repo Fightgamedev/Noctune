@@ -1,5 +1,6 @@
 {
-  "name": "react-example",
+  "name": "noctune",
+  "description": "Noctune — Ad-free offline music player with Open Catalog streaming, local audio imports, recording, and background lock-screen controls.",
   "private": true,
   "version": "0.0.0",
   "type": "module",
