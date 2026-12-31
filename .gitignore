@@ -1,0 +1,29 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# TypeScript / editor caches
+*.tsbuildinfo
+.vscode/
+.idea/
+
+# AI Studio internal workspace files
+.aistudio/
+
+# Android / Capacitor build artifacts & signing secrets
+android/.gradle/
+android/local.properties
+android/**/build/
+android/captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.jks
+*.keystore
+key.properties

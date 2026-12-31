@@ -1,0 +1,17 @@
+{
+  "appId": "com.nocturne.player",
+  "appName": "Nocturne",
+  "webDir": "dist",
+  "backgroundColor": "#050507",
+  "android": {
+    "backgroundColor": "#050507",
+    "allowMixedContent": false,
+    "captureInput": true
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "backgroundColor": "#050507"
+    }
+  }
+}

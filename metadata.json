@@ -1,0 +1,6 @@
+{
+  "name": "Nocturne",
+  "description": "Ad-free offline music player with Open Catalog streaming, local audio imports, YouTube embeds, and background lock-screen playback.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
