@@ -249,6 +249,291 @@ export function extractYouTubeIdClient(input: string): string | null {
   return null;
 }
 
+interface CapacitorHttpRequestOptions {
+  url: string;
+  method: 'GET' | 'POST';
+  headers?: Record<string, string>;
+  data?: unknown;
+  responseType?: 'text' | 'json';
+  connectTimeout?: number;
+  readTimeout?: number;
+}
+
+interface CapacitorHttpResponse {
+  status: number;
+  data: unknown;
+}
+
+interface CapacitorBridge {
+  isNativePlatform?: () => boolean;
+  Plugins?: {
+    CapacitorHttp?: {
+      request?: (options: CapacitorHttpRequestOptions) => Promise<CapacitorHttpResponse>;
+    };
+  };
+  nativePromise?: (
+    pluginName: string,
+    methodName: string,
+    options: Record<string, unknown>
+  ) => Promise<unknown>;
+}
+
+function getCapacitorBridge(): CapacitorBridge | null {
+  if (typeof window === 'undefined') return null;
+  const bridge = (window as unknown as {Capacitor?: CapacitorBridge}).Capacitor;
+  return bridge ?? null;
+}
+
+function getNativeHttpRequester():
+  | ((options: CapacitorHttpRequestOptions) => Promise<CapacitorHttpResponse>)
+  | null {
+  const cap = getCapacitorBridge();
+  if (!cap) return null;
+  const pluginRequest = cap.Plugins?.CapacitorHttp?.request;
+  if (typeof pluginRequest === 'function') {
+    return (options) => pluginRequest.call(cap.Plugins!.CapacitorHttp, options);
+  }
+  if (
+    typeof cap.isNativePlatform === 'function' &&
+    cap.isNativePlatform() &&
+    typeof cap.nativePromise === 'function'
+  ) {
+    return (options) =>
+      cap.nativePromise!(
+        'CapacitorHttp',
+        'request',
+        options as unknown as Record<string, unknown>
+      ) as Promise<CapacitorHttpResponse>;
+  }
+  return null;
+}
+
+/**
+ * Returns true when Capacitor's built-in native HTTP bridge is available
+ * (bundled in @capacitor/core on Android/iOS, zero extra packages or global fetch patching).
+ */
+export function hasNativeYouTubeSearch(): boolean {
+  return Boolean(getNativeHttpRequester());
+}
+
+interface YouTubeTextRun {
+  text?: string;
+}
+
+interface YouTubeVideoRenderer {
+  videoId?: string;
+  title?: {runs?: YouTubeTextRun[]; simpleText?: string};
+  ownerText?: {runs?: YouTubeTextRun[]};
+  longBylineText?: {runs?: YouTubeTextRun[]};
+  shortBylineText?: {runs?: YouTubeTextRun[]};
+  lengthText?: {simpleText?: string; runs?: YouTubeTextRun[]};
+  thumbnail?: {thumbnails?: Array<{url?: string}>};
+}
+
+function parseYouTubeDurationSeconds(text?: string): number {
+  if (!text || typeof text !== 'string') return 0;
+  const parts = text
+    .trim()
+    .split(':')
+    .map((p) => Number(p));
+  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return 0;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return 0;
+}
+
+function readYouTubeText(field?: {runs?: YouTubeTextRun[]; simpleText?: string}): string {
+  if (!field) return '';
+  if (typeof field.simpleText === 'string' && field.simpleText.trim()) {
+    return field.simpleText.trim();
+  }
+  if (Array.isArray(field.runs)) {
+    return field.runs
+      .map((r) => (typeof r.text === 'string' ? r.text : ''))
+      .join('')
+      .trim();
+  }
+  return '';
+}
+
+function collectYouTubeRenderers(node: unknown, out: YouTubeVideoRenderer[], depth = 0): void {
+  if (!node || typeof node !== 'object' || depth > 12) return;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectYouTubeRenderers(item, out, depth + 1);
+    }
+    return;
+  }
+  const obj = node as Record<string, unknown>;
+  if (obj.videoRenderer && typeof obj.videoRenderer === 'object') {
+    out.push(obj.videoRenderer as YouTubeVideoRenderer);
+  }
+  if (obj.compactVideoRenderer && typeof obj.compactVideoRenderer === 'object') {
+    out.push(obj.compactVideoRenderer as YouTubeVideoRenderer);
+  }
+  if (obj.contents && Array.isArray(obj.contents)) {
+    collectYouTubeRenderers(obj.contents, out, depth + 1);
+  }
+  if (obj.itemSectionRenderer && typeof obj.itemSectionRenderer === 'object') {
+    collectYouTubeRenderers(obj.itemSectionRenderer, out, depth + 1);
+  }
+  if (obj.sectionListRenderer && typeof obj.sectionListRenderer === 'object') {
+    collectYouTubeRenderers(obj.sectionListRenderer, out, depth + 1);
+  }
+  if (obj.primaryContents && typeof obj.primaryContents === 'object') {
+    collectYouTubeRenderers(obj.primaryContents, out, depth + 1);
+  }
+  if (obj.twoColumnSearchResultsRenderer && typeof obj.twoColumnSearchResultsRenderer === 'object') {
+    collectYouTubeRenderers(obj.twoColumnSearchResultsRenderer, out, depth + 1);
+  }
+  if (
+    obj.singleColumnSearchResultsRenderer &&
+    typeof obj.singleColumnSearchResultsRenderer === 'object'
+  ) {
+    collectYouTubeRenderers(obj.singleColumnSearchResultsRenderer, out, depth + 1);
+  }
+  if (obj.tabs && Array.isArray(obj.tabs)) {
+    collectYouTubeRenderers(obj.tabs, out, depth + 1);
+  }
+  if (obj.tabRenderer && typeof obj.tabRenderer === 'object') {
+    const tab = obj.tabRenderer as Record<string, unknown>;
+    if (tab.content) collectYouTubeRenderers(tab.content, out, depth + 1);
+  }
+}
+
+export function extractYouTubeTracksFromData(data: unknown, limit = 20): Track[] {
+  const maxItems = Math.max(1, Math.min(30, Math.floor(limit)));
+  const root =
+    data && typeof data === 'object' ? (data as {contents?: unknown}).contents : undefined;
+  const renderers: YouTubeVideoRenderer[] = [];
+  collectYouTubeRenderers(root ?? data, renderers);
+
+  const seen = new Set<string>();
+  const tracks: Track[] = [];
+  const now = Date.now();
+
+  for (const v of renderers) {
+    if (!v.videoId || !YOUTUBE_ID_PATTERN.test(v.videoId)) continue;
+    if (seen.has(v.videoId)) continue;
+    const duration = parseYouTubeDurationSeconds(readYouTubeText(v.lengthText));
+    if (duration <= 0) continue;
+
+    seen.add(v.videoId);
+    const title = readYouTubeText(v.title) || 'YouTube Track';
+    const artist =
+      readYouTubeText(v.ownerText) ||
+      readYouTubeText(v.longBylineText) ||
+      readYouTubeText(v.shortBylineText) ||
+      'YouTube';
+    const thumbs = Array.isArray(v.thumbnail?.thumbnails) ? v.thumbnail!.thumbnails! : [];
+    const lastThumb = thumbs.length > 0 ? thumbs[thumbs.length - 1]?.url : undefined;
+    const artworkUrl =
+      typeof lastThumb === 'string' && /^https?:\/\//i.test(lastThumb)
+        ? lastThumb
+        : `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`;
+
+    tracks.push({
+      id: `yt_${v.videoId}`,
+      source: 'youtube',
+      youtubeId: v.videoId,
+      title,
+      artist,
+      genre: 'YouTube Music',
+      duration,
+      artworkUrl,
+      isDownloadable: false,
+      isOfflineCached: false,
+      addedAt: now,
+    });
+
+    if (tracks.length >= maxItems) break;
+  }
+
+  return tracks;
+}
+
+/**
+ * Performs YouTube keyword search directly from the Android/iOS APK using
+ * Capacitor's built-in native HTTP bridge (no backend server URL required).
+ * Primary: InnerTube JSON API. Fallback: ytInitialData HTML page parsing.
+ */
+export async function searchYouTubeDirectNative(query: string, limit = 20): Promise<Track[]> {
+  const trimmed = query.trim().slice(0, 120);
+  if (!trimmed) return [];
+  const request = getNativeHttpRequester();
+  if (!request) {
+    throw new BackendUnavailableError(
+      'YouTube keyword search needs a Noctune server URL in this browser. Tap below to browse free Open Catalog music, paste a direct YouTube link, or add your server URL.'
+    );
+  }
+
+  // Primary: fast, compact InnerTube JSON search
+  try {
+    const res = await request({
+      url: 'https://www.youtube.com/youtubei/v1/search?prettyPrint=false',
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      data: {
+        context: {
+          client: {
+            clientName: 'WEB',
+            clientVersion: '2.20241201.00.00',
+            hl: 'en',
+            gl: 'US',
+          },
+        },
+        query: trimmed,
+      },
+      responseType: 'json',
+      connectTimeout: 12000,
+      readTimeout: 12000,
+    });
+
+    if (res.status >= 200 && res.status < 300) {
+      const payload = typeof res.data === 'string' ? (JSON.parse(res.data) as unknown) : res.data;
+      const tracks = extractYouTubeTracksFromData(payload, limit);
+      if (tracks.length > 0) return tracks;
+    }
+  } catch {
+    // Fall through to HTML results fallback
+  }
+
+  // Fallback: standard YouTube search HTML page with embedded ytInitialData
+  try {
+    const htmlRes = await request({
+      url: `https://www.youtube.com/results?search_query=${encodeURIComponent(trimmed)}&hl=en`,
+      method: 'GET',
+      headers: {
+        'Accept-Language': 'en-US,en;q=0.9',
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      },
+      responseType: 'text',
+      connectTimeout: 12000,
+      readTimeout: 12000,
+    });
+
+    if (htmlRes.status >= 200 && htmlRes.status < 300 && typeof htmlRes.data === 'string') {
+      const match =
+        htmlRes.data.match(/var ytInitialData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/) ||
+        htmlRes.data.match(/window\["ytInitialData"\]\s*=\s*(\{[\s\S]*?\});\s*<\/script>/);
+      if (match) {
+        const parsed = JSON.parse(match[1]) as unknown;
+        return extractYouTubeTracksFromData(parsed, limit);
+      }
+    }
+  } catch {
+    // Handled below
+  }
+
+  throw new Error('Could not reach YouTube right now. Check your internet connection and try again.');
+}
+
 export async function fetchYouTubeOEmbedDirect(rawUrl: string): Promise<{
   videoId: string;
   title: string;
@@ -260,17 +545,44 @@ export async function fetchYouTubeOEmbedDirect(rawUrl: string): Promise<{
     throw new Error('Please enter a valid YouTube video URL or 11-character video ID.');
   }
   const canonicalUrl = `https://www.youtube.com/watch?v=${videoId}`;
-  const res = await fetch(
-    `https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalUrl)}&format=json`
-  );
-  if (!res.ok) {
-    throw new Error('Could not find that YouTube video or embedding is disabled.');
-  }
-  const data = (await res.json()) as {
+  const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalUrl)}&format=json`;
+  let data: {
     title?: string;
     author_name?: string;
     thumbnail_url?: string;
   };
+  try {
+    const res = await fetch(oembedUrl);
+    if (!res.ok) {
+      throw new Error('Could not find that YouTube video or embedding is disabled.');
+    }
+    data = (await res.json()) as {
+      title?: string;
+      author_name?: string;
+      thumbnail_url?: string;
+    };
+  } catch (err) {
+    const nativeReq = getNativeHttpRequester();
+    if (!nativeReq) throw err;
+    const nativeRes = await nativeReq({
+      url: oembedUrl,
+      method: 'GET',
+      headers: {Accept: 'application/json'},
+      responseType: 'json',
+      connectTimeout: 10000,
+      readTimeout: 10000,
+    });
+    if (nativeRes.status < 200 || nativeRes.status >= 300) {
+      throw new Error('Could not find that YouTube video or embedding is disabled.');
+    }
+    data = (
+      typeof nativeRes.data === 'string' ? JSON.parse(nativeRes.data) : nativeRes.data
+    ) as {
+      title?: string;
+      author_name?: string;
+      thumbnail_url?: string;
+    };
+  }
   return {
     videoId,
     title: typeof data.title === 'string' ? data.title.trim() : 'YouTube Audio',

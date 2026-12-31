@@ -73,8 +73,10 @@ import {
   fetchAudiusDirect,
   fetchYouTubeOEmbedDirect,
   getSavedServerUrl,
+  hasNativeYouTubeSearch,
   isStandaloneNativeApp,
   safeFetchJson,
+  searchYouTubeDirectNative,
   setSavedServerUrl,
 } from './lib/api';
 import {
@@ -1109,13 +1111,26 @@ export default function App() {
     setYtError(null);
     setYtNeedsServer(false);
     try {
-      const {res, data} = await safeFetchJson<{tracks?: Track[]; error?: string}>(
-        buildApiUrl(`/api/youtube/search?query=${encodeURIComponent(trimmed)}&limit=20`),
-        undefined,
-        'YouTube keyword search needs a Noctune server URL inside the standalone APK. Tap below to browse free Open Catalog music, paste a direct YouTube link, or add your server URL.'
-      );
-      if (!res.ok) throw new Error(data.error || 'Could not search YouTube.');
-      const results = Array.isArray(data.tracks) ? data.tracks : [];
+      let results: Track[];
+      if (isStandaloneNativeApp() && !getSavedServerUrl() && hasNativeYouTubeSearch()) {
+        results = await searchYouTubeDirectNative(trimmed, 20);
+      } else {
+        try {
+          const {res, data} = await safeFetchJson<{tracks?: Track[]; error?: string}>(
+            buildApiUrl(`/api/youtube/search?query=${encodeURIComponent(trimmed)}&limit=20`),
+            undefined,
+            'YouTube keyword search needs a Noctune server URL in this browser. Tap below to browse free Open Catalog music, paste a direct YouTube link, or add your server URL.'
+          );
+          if (!res.ok) throw new Error(data.error || 'Could not search YouTube.');
+          results = Array.isArray(data.tracks) ? data.tracks : [];
+        } catch (innerErr) {
+          if (innerErr instanceof BackendUnavailableError && hasNativeYouTubeSearch()) {
+            results = await searchYouTubeDirectNative(trimmed, 20);
+          } else {
+            throw innerErr;
+          }
+        }
+      }
       setYtResults(results);
       saveLastYouTubeSearch(trimmed, results);
       setSearchHistory((prev) => saveSearchQuery(prev, trimmed, 'youtube'));

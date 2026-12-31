@@ -211,6 +211,12 @@ export function useYouTubeAudioPlayer({
           onReady: (event) => {
             readyRef.current = true;
             creatingRef.current = false;
+            try {
+              const iframe = containerRef.current?.querySelector('iframe');
+              iframe?.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+            } catch {
+              // Ignore
+            }
             const {volume: v, muted: m} = volumeRef.current;
             try {
               event.target.setVolume(Math.round(Math.max(0, Math.min(1, v)) * 100));
@@ -252,6 +258,8 @@ export function useYouTubeAudioPlayer({
             let msg = 'Could not play this YouTube track.';
             if (code === 101 || code === 150) {
               msg = 'Uploader disabled embedded playback for this track. Try another result.';
+            } else if (code === 153) {
+              msg = 'YouTube blocked embedded playback in this WebView. Try another track or Open Catalog.';
             } else if (code === 100) {
               msg = 'This YouTube track is unavailable or removed.';
             }
@@ -260,6 +268,12 @@ export function useYouTubeAudioPlayer({
           },
         },
       });
+      try {
+        const iframe = containerRef.current?.querySelector('iframe');
+        iframe?.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+      } catch {
+        // Ignore
+      }
       return playerRef.current;
     } catch (err) {
       creatingRef.current = false;
