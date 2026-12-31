@@ -66,11 +66,10 @@ jobs:
             echo "Building standalone offline-bundled APK (no NOCTUNE_SERVER_URL variable set)."
           fi
 
-      - name: Add Android platform if missing
+      - name: Generate fresh Android platform
         run: |
-          if [ ! -d "android" ]; then
-            npx cap add android
-          fi
+          rm -rf android
+          npx cap add android
 
       - name: Generate Noctune Android app icons & splash
         continue-on-error: true
@@ -86,7 +85,32 @@ jobs:
           fi
 
       - name: Sync web assets to Android
-        run: npx cap sync android
+        run: |
+          npx cap sync android
+          rm -f android/app/src/main/assets/public/sw.js android/app/src/main/assets/public/workbox-*.js
+          node -e '
+            const fs = require("fs");
+            const cfg = JSON.parse(fs.readFileSync("android/app/src/main/assets/capacitor.config.json", "utf8"));
+            console.log("Synced Android config:", JSON.stringify(cfg));
+            if (cfg.android?.adjustMarginsForEdgeToEdge !== "force") {
+              throw new Error("Missing android.adjustMarginsForEdgeToEdge = force in synced config!");
+            }
+          '
+
+      - name: Bump Android versionCode and versionName
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/build.gradle";
+            let g = fs.readFileSync(p, "utf8");
+            const num = Math.max(1, parseInt(process.env.RUN_NUMBER || "1", 10) || 1);
+            g = g.replace(/versionCode\s+\d+/, `versionCode ${num}`);
+            g = g.replace(/versionName\s+"[^"]*"/, `versionName "1.0.${num}"`);
+            fs.writeFileSync(p, g, "utf8");
+            console.log(`Set Android versionCode=${num}, versionName=1.0.${num}`);
+          '
 
       - name: Ensure Android audio and network permissions
         run: |
