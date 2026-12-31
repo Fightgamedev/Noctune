@@ -35,10 +35,10 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Android API 35 platform & build tools
+      - name: Install Android SDK platforms & build tools
         run: |
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;34.0.0" "build-tools;35.0.0"
 
       - name: Install web dependencies
         run: npm install --no-audit --no-fund --legacy-peer-deps
@@ -72,13 +72,17 @@ jobs:
             npx cap add android
           fi
 
-      - name: Generate Noctune Android app icons
+      - name: Generate Noctune Android app icons & splash
         continue-on-error: true
         run: |
           if [ -f "public/pwa-512x512.png" ]; then
             mkdir -p resources
             cp public/pwa-512x512.png resources/icon.png
+            if [ -f "public/pwa-maskable-512x512.png" ]; then
+              cp public/pwa-maskable-512x512.png resources/splash.png
+            fi
             npx --yes @capacitor/assets generate --android --iconBackgroundColor '#050507' --splashBackgroundColor '#050507'
+            rm -rf resources
           fi
 
       - name: Sync web assets to Android
@@ -128,7 +132,25 @@ jobs:
           path: Noctune-debug.apk
           retention-days: 90
 
-      - name: Attach APK to GitHub Release on version tags
+      - name: Update latest release tag
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') || github.event_name == 'workflow_dispatch'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -fa latest -m "Latest Noctune Android APK"
+          git push origin latest --force
+
+      - name: Publish direct-download Release (latest)
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Noctune Android APK (Latest)
+          body: Direct installable Android build (`Noctune-debug.apk`). Download and tap to install on your Android phone.
+          make_latest: "true"
+          files: Noctune-debug.apk
+
+      - name: Attach APK to version tag Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:

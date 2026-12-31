@@ -1,9 +1,17 @@
 # Noctune
 
+**[Download Noctune for Android (.apk)](releases/latest/download/Noctune-debug.apk)**
+
+*Direct 1-click download — no need to open the Actions tab. After pushing this repository once, GitHub builds and publishes `Noctune-debug.apk` to the `latest` Release automatically so the link above always downloads the newest build.*
+
+---
+
 Noctune is a Midnight OLED music player, recorder, and offline audio library built with React, Vite, Tailwind CSS, IndexedDB, and Express.
 
 ## Features
 
+- **Easy-to-Read Low-Vision Design** — High-contrast typography, larger touch targets, balanced Quick Picks grid, and a one-tap **Large Text** toggle that scales text, contrast, borders, sliders, and focus outlines across the whole app.
+- **Remembered Searches & History** — Saves your recent searches, recently played searched songs, and last YouTube search results across reloads for one-tap replay.
 - **Offline Library & Playlists** — Import local audio files, organize custom playlists, drag-and-drop (or Move Up/Down) track reordering, and Play Next queue controls.
 - **Audio Effects & Playback** — 5-band equalizer with presets (`Flat`, `Bass Boost`, `Vocal`, `Night`, `Rock`, `Electronic`), bass boost, playback speed (`0.5x–2.0x`) with pitch preservation, and a gentle fade-out sleep timer.
 - **Recording & Waveform Trimmer** — Record audio directly in the browser (including PipeWire/PulseAudio monitor input support for Firefox on Linux Mint), review and trim clips visually before saving, and edit track titles, artists, albums, genres, and cover art.
@@ -11,25 +19,23 @@ Noctune is a Midnight OLED music player, recorder, and offline audio library bui
 - **Phone ↔ PC Transfer** — Ephemeral 6-digit in-memory relay for sending tracks between devices (15-minute expiry, zero disk storage).
 - **OLED Pocket Mode & Lock-Screen Controls** — Media Session integration and low-power pocket overlay.
 
-## Get the Android `.apk` Automatically via GitHub
+## Connecting the APK to Your Backend Server (Optional)
 
-This repository includes a Capacitor configuration (`capacitor.config.json`) and a GitHub Actions workflow (`.github/workflows/build-apk.yml`) that builds an installable Android APK in the cloud.
+- **Offline mode (default):** Out of the box, the APK bundles the built web app (`dist/`). Imported songs, recordings, saved history, Large Text mode, EQ, waveform trimming, playlists, and cover art editing work fully offline on your phone.
+- **Online features (Open Catalog, YouTube search, Phone ↔ PC Transfer):** These call the Express backend (`/api/*` routes in `server.ts`). Deploy the server somewhere over HTTPS, add a GitHub repository variable named **`NOCTUNE_SERVER_URL`** (*Settings → Secrets and variables → Actions → Variables*) with that URL, and re-run **Build Android APK** to refresh the direct-download link above.
 
-1. Push this repository to GitHub.
-2. Open your repository's **Actions** tab.
-3. Select the **Build Android APK** workflow run (it starts automatically on pushes to `main`/`master` or tags starting with `v`, and can also be run manually via **Run workflow**).
-4. Once finished, download the **`Noctune-debug-apk`** artifact, unzip it, and install `Noctune-debug.apk` on your Android phone.
-5. *(Optional)* Push a tag such as `v1.0.0` to automatically attach `Noctune-debug.apk` to a GitHub Release.
+## Install on Android
 
-### Connecting the APK to Your Backend Server
+1. Tap **[Download Noctune for Android (.apk)](releases/latest/download/Noctune-debug.apk)** on your phone.
+2. Open the downloaded **`Noctune-debug.apk`** file.
+3. If Android asks, allow installs from your browser/files app, then tap **Install**.
 
-- **Offline mode (default):** Without extra setup, the APK bundles the built web app (`dist/`). Imported files, recordings, EQ, waveform trimming, playlists, and cover art editing work fully offline on your phone.
-- **Online features (Open Catalog, YouTube search, Phone ↔ PC Transfer):** Those features call the Express backend (`/api/*` routes in `server.ts`). To enable them inside the APK, deploy the server somewhere accessible over HTTPS and set a GitHub repository variable named **`NOCTUNE_SERVER_URL`** (under *Settings → Secrets and variables → Actions → Variables*) to that URL (for example `https://your-noctune-server.example.com`). Re-run the **Build Android APK** workflow to generate a connected APK.
+*(You can also browse all builds under the repository's **Releases** page.)*
 
 ## Run Locally (Linux Mint / macOS / Windows)
 
 ```bash
-npm install
+npm install --legacy-peer-deps
 cp .env.example .env
 npm run dev
 ```
@@ -65,13 +71,6 @@ cd android && ./gradlew assembleDebug
 ```
 
 The generated file will be located at `android/app/build/outputs/apk/debug/app-debug.apk`.
-
-## Environment Variables
-
-See `.env.example`:
-
-- `GEMINI_API_KEY` — Optional key used by AI Studio when configured.
-- `APP_URL` — Public base URL where the Express server is hosted.
 
 ## Scripts
 
