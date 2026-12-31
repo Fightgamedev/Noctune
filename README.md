@@ -1,8 +1,8 @@
 # Noctune
 
-**[Download Noctune for Android (.apk)](releases/latest/download/Noctune-debug.apk)**
-
-*Direct 1-click download — no need to open the Actions tab. After pushing this repository once, GitHub builds and publishes `Noctune-debug.apk` to the `latest` Release automatically so the link above always downloads the newest build.*
+<!-- APK_DOWNLOAD_LINK_START -->
+**Android APK download:** Push this update once and wait ~3 minutes for **Actions → Build Android APK** to finish — it automatically replaces this line with the direct 1-click download link to `Noctune-debug.apk` from your repository's `latest` Release.
+<!-- APK_DOWNLOAD_LINK_END -->
 
 ---
 
@@ -26,11 +26,11 @@ Noctune is a Midnight OLED music player, recorder, and offline audio library bui
 
 ## Install on Android
 
-1. Tap **[Download Noctune for Android (.apk)](releases/latest/download/Noctune-debug.apk)** on your phone.
-2. Open the downloaded **`Noctune-debug.apk`** file.
-3. If Android asks, allow installs from your browser/files app, then tap **Install**.
+1. Open the repository homepage on your phone (or tap the **Releases** section on the right/bottom of the repo).
+2. Tap the **Download Noctune for Android (.apk)** link above (or download **`Noctune-debug.apk`** from the **Latest** release).
+3. Open the downloaded **`Noctune-debug.apk`** file, allow installs from your browser/files app if prompted, and tap **Install**.
 
-*(You can also browse all builds under the repository's **Releases** page.)*
+> **Troubleshooting:** If the download link has not appeared yet, open the **Actions** tab → **Build Android APK** and make sure the run is green. If it fails with a permissions error, enable **Read and write permissions** under *Settings → Actions → General → Workflow permissions* and re-run it.
 
 ## Run Locally (Linux Mint / macOS / Windows)
 

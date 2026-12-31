@@ -133,7 +133,7 @@ jobs:
           retention-days: 90
 
       - name: Update latest release tag
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') || github.event_name == 'workflow_dispatch'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -141,7 +141,7 @@ jobs:
           git push origin latest --force
 
       - name: Publish direct-download Release (latest)
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') || github.event_name == 'workflow_dispatch'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
@@ -149,6 +149,46 @@ jobs:
           body: Direct installable Android build (`Noctune-debug.apk`). Download and tap to install on your Android phone.
           make_latest: "true"
           files: Noctune-debug.apk
+
+      - name: Update README with working direct download link
+        continue-on-error: true
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const repo = process.env.REPO;
+            const apkUrl = `https://github.com/${repo}/releases/latest/download/Noctune-debug.apk`;
+            const releaseUrl = `https://github.com/${repo}/releases/latest`;
+            const block = [
+              "<!-- APK_DOWNLOAD_LINK_START -->",
+              `**[Download Noctune for Android (.apk)](${apkUrl})**`,
+              "",
+              `*Direct 1-click download from the [latest Release](${releaseUrl}). Automatically updated when you push to this repository.*`,
+              "<!-- APK_DOWNLOAD_LINK_END -->",
+            ].join("\n");
+            let md = fs.readFileSync("README.md", "utf8");
+            const re = /<!-- APK_DOWNLOAD_LINK_START -->[\s\S]*?<!-- APK_DOWNLOAD_LINK_END -->/;
+            if (re.test(md)) {
+              const updated = md.replace(re, block);
+              if (updated !== md) {
+                fs.writeFileSync("README.md", updated, "utf8");
+                console.log("Updated README.md download link ->", apkUrl);
+              } else {
+                console.log("README.md download link already up to date.");
+              }
+            } else {
+              console.log("Marker not found in README.md; skipping.");
+            }
+          '
+          if [ -n "$(git status --porcelain README.md)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add README.md
+            git commit -m "Update direct APK download link in README [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
 
       - name: Attach APK to version tag Release
         if: startsWith(github.ref, 'refs/tags/v')
