@@ -122,57 +122,6 @@ input[type="search"]::-webkit-search-results-decoration {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* Easy View mode for users who prefer larger text, higher contrast, and stronger focus outlines */
-html.easy-view {
-  font-size: 18px;
-}
-
-html.easy-view body {
-  background-color: #000000;
-  color: #FFFFFF;
-}
-
-html.easy-view .text-zinc-500,
-html.easy-view .text-zinc-400 {
-  color: #D4D4D8;
-}
-
-html.easy-view .text-zinc-300 {
-  color: #F4F4F5;
-}
-
-html.easy-view .border-white\/\[0\.06\],
-html.easy-view .border-white\/\[0\.07\],
-html.easy-view .border-white\/\[0\.08\] {
-  border-color: rgba(255, 255, 255, 0.22);
-}
-
-html.easy-view input[type="range"].nocturne-slider::-webkit-slider-runnable-track {
-  height: 6px;
-}
-
-html.easy-view input[type="range"].nocturne-slider::-webkit-slider-thumb {
-  width: 20px;
-  height: 20px;
-  margin-top: -7px;
-  border: 2px solid #050507;
-}
-
-html.easy-view input[type="range"].nocturne-slider::-moz-range-track {
-  height: 6px;
-}
-
-html.easy-view input[type="range"].nocturne-slider::-moz-range-thumb {
-  width: 20px;
-  height: 20px;
-  border: 2px solid #050507;
-}
-
-html.easy-view :focus-visible {
-  outline: 3px solid #FDA4AF;
-  outline-offset: 2px;
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

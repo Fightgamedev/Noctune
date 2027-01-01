@@ -1,12 +1,65 @@
 interface NoctuneNativeBridge {
   setPlaybackState?: (playing: boolean, title: string, artist: string) => void;
   setKeepScreenOn?: (keepOn: boolean) => void;
+  areNotificationsEnabled?: () => boolean;
+  isBatteryUnrestricted?: () => boolean;
+  getAppVersion?: () => string;
+  openNotificationSettings?: () => void;
+  requestUnrestrictedBattery?: () => void;
+}
+
+export interface AndroidReadinessStatus {
+  buildVersion: string;
+  notificationsEnabled: boolean;
+  batteryUnrestricted: boolean;
 }
 
 function getNativeBridge(): NoctuneNativeBridge | null {
   if (typeof window === 'undefined') return null;
   const bridge = (window as unknown as {NoctuneNative?: NoctuneNativeBridge}).NoctuneNative;
   return bridge ?? null;
+}
+
+export function isNativeAndroidBridgeAvailable(): boolean {
+  return Boolean(getNativeBridge());
+}
+
+export function getAndroidReadiness(): AndroidReadinessStatus | null {
+  const bridge = getNativeBridge();
+  if (!bridge) return null;
+  const envVersion =
+    typeof import.meta !== 'undefined' && import.meta.env?.VITE_APP_VERSION
+      ? String(import.meta.env.VITE_APP_VERSION)
+      : 'dev';
+  try {
+    return {
+      buildVersion: bridge.getAppVersion?.() || envVersion,
+      notificationsEnabled: Boolean(bridge.areNotificationsEnabled?.()),
+      batteryUnrestricted: Boolean(bridge.isBatteryUnrestricted?.()),
+    };
+  } catch {
+    return {
+      buildVersion: envVersion,
+      notificationsEnabled: false,
+      batteryUnrestricted: false,
+    };
+  }
+}
+
+export function openAndroidNotificationSettings(): void {
+  try {
+    getNativeBridge()?.openNotificationSettings?.();
+  } catch {
+    // Ignore when bridge is unavailable
+  }
+}
+
+export function requestAndroidUnrestrictedBattery(): void {
+  try {
+    getNativeBridge()?.requestUnrestrictedBattery?.();
+  } catch {
+    // Ignore when bridge is unavailable
+  }
 }
 
 export function syncNativePlaybackState(

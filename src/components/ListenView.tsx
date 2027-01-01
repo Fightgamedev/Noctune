@@ -14,7 +14,6 @@ import {
   Search,
   Square,
   Trash2,
-  Type,
   X,
 } from 'lucide-react';
 import {useState, type FormEvent} from 'react';
@@ -26,9 +25,6 @@ import {CoverArt} from './CoverArt';
 interface ListenViewProps {
   sourceTab: 'youtube' | 'catalog';
   onSourceTabChange: (tab: 'youtube' | 'catalog') => void;
-  // Accessibility
-  easyView: boolean;
-  onToggleEasyView: () => void;
   // Search history & recent tracks
   searchHistory: SearchHistoryItem[];
   recentTracks: Track[];
@@ -101,8 +97,6 @@ function looksLikeYouTubeUrl(val: string): boolean {
 export function ListenView({
   sourceTab,
   onSourceTabChange,
-  easyView,
-  onToggleEasyView,
   searchHistory,
   recentTracks,
   onRunHistoryItem,
@@ -416,33 +410,17 @@ export function ListenView({
 
   return (
     <div className="space-y-6">
-      {/* Header + Large Text Accessibility Toggle */}
+      {/* Header */}
       <section className="space-y-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="text-2xl font-bold tracking-tight text-[#FAFAFA] sm:text-3xl">
-              Listen
-            </h1>
-            <p className="mt-1 text-sm leading-relaxed text-zinc-300 sm:text-base">
-              {sourceTab === 'youtube'
-                ? 'Search any song or paste a YouTube link. Audio only — no video.'
-                : 'Stream ad-free music and download songs for offline listening.'}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={onToggleEasyView}
-            aria-pressed={easyView}
-            className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-colors whitespace-nowrap ${
-              easyView
-                ? 'border-white bg-[#FAFAFA] text-[#050507]'
-                : 'border-white/20 bg-[#14141A] text-zinc-100 hover:bg-white/10'
-            }`}
-          >
-            <Type className="h-4 w-4 shrink-0" />
-            <span>{easyView ? 'Large On' : 'Large Text'}</span>
-          </button>
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight text-[#FAFAFA] sm:text-3xl">
+            Listen
+          </h1>
+          <p className="mt-1 text-sm leading-relaxed text-zinc-300 sm:text-base">
+            {sourceTab === 'youtube'
+              ? 'Search any song or paste a YouTube link. Audio only — no video.'
+              : 'Stream ad-free music and download songs for offline listening.'}
+          </p>
         </div>
 
         {/* High-Contrast Search Bar */}

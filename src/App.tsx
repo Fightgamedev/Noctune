@@ -138,15 +138,6 @@ export default function App() {
   const [searchHistory, setSearchHistory] = useState<SearchHistoryItem[]>(() => loadSearchHistory());
   const [recentTracks, setRecentTracks] = useState<Track[]>(() => loadRecentTracks());
 
-  // Large Text / High Contrast accessibility mode
-  const [easyView, setEasyView] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('noctune_large_text_v1') === 'true';
-    } catch {
-      return false;
-    }
-  });
-
   // Open catalog state
   const [catalogGenre, setCatalogGenre] = useState<string>('All');
   const [catalogQuery, setCatalogQuery] = useState<string>('');
@@ -595,15 +586,6 @@ export default function App() {
       audioRef.current.muted = muted;
     }
   }, [volume, muted]);
-
-  useEffect(() => {
-    document.documentElement.classList.toggle('easy-view', easyView);
-    try {
-      window.localStorage.setItem('noctune_large_text_v1', String(easyView));
-    } catch {
-      // Ignore storage errors
-    }
-  }, [easyView]);
 
   const loadAndPlayTrack = useCallback(
     async (track: Track) => {
@@ -1759,8 +1741,6 @@ export default function App() {
             <ListenView
               sourceTab={sourceTab}
               onSourceTabChange={setSourceTab}
-              easyView={easyView}
-              onToggleEasyView={() => setEasyView((v) => !v)}
               searchHistory={searchHistory}
               recentTracks={recentTracks}
               onRunHistoryItem={(item) => {
