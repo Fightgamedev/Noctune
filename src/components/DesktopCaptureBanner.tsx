@@ -28,7 +28,6 @@ interface DesktopCaptureBannerProps {
   onPlaySaved: (track: Track) => void;
   onCopyLink: (track: Track) => void;
   onOpenRecordSetup: () => void;
-  onSearchCatalog: (track: Track) => void;
   onDismiss: () => void;
 }
 
@@ -48,7 +47,6 @@ export function DesktopCaptureBanner({
   onPlaySaved,
   onCopyLink,
   onOpenRecordSetup,
-  onSearchCatalog,
   onDismiss,
 }: DesktopCaptureBannerProps) {
   const isWaiting = recorderStatus === 'waiting';
@@ -169,13 +167,6 @@ export function DesktopCaptureBanner({
             >
               <Copy className="h-3.5 w-3.5" />
               <span>Copy Link</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSearchCatalog(track)}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.05] px-4 text-xs font-medium text-zinc-200 hover:bg-white/[0.1] whitespace-nowrap"
-            >
-              <span>Search Open Catalog</span>
             </button>
           </div>
         </div>

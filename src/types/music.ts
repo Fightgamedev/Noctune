@@ -1,4 +1,4 @@
-export type TrackSource = 'audius' | 'local' | 'youtube';
+export type TrackSource = 'local' | 'youtube';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
@@ -14,7 +14,6 @@ export interface Track {
   duration: number;
   artworkUrl: string | null;
   streamUrl?: string;
-  audiusId?: string;
   youtubeId?: string;
   playCount?: number;
   isDownloadable: boolean;

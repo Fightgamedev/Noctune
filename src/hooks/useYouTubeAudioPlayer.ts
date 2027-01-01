@@ -294,7 +294,7 @@ export function useYouTubeAudioPlayer({
             if (code === 101 || code === 150) {
               msg = 'Uploader disabled embedded playback for this track. Try another result.';
             } else if (code === 153) {
-              msg = 'YouTube blocked embedded playback in this WebView. Try another track or Open Catalog.';
+              msg = 'YouTube blocked embedded playback in this WebView. Try another track.';
             } else if (code === 100) {
               msg = 'This YouTube track is unavailable or removed.';
             }

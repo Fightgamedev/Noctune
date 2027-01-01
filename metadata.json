@@ -1,6 +1,6 @@
 {
   "name": "Noctune",
-  "description": "Noctune — Ad-free offline music player with Open Catalog streaming, local audio imports, YouTube embeds, and background lock-screen playback.",
+  "description": "Noctune — Ad-free offline music player with YouTube search, Picture-in-Picture mini-window, local audio imports, and Pocket Mode.",
   "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

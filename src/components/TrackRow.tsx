@@ -1,12 +1,10 @@
 import {
   ArrowDown,
   ArrowUp,
-  Check,
   Download,
   GripVertical,
   ListPlus,
   ListStart,
-  Loader2,
   MoreVertical,
   Pause,
   Pencil,
@@ -24,13 +22,11 @@ interface TrackRowProps {
   index?: number;
   isActive: boolean;
   isPlaying: boolean;
-  isDownloading: boolean;
   showDragHandle?: boolean;
   canMoveUp?: boolean;
   canMoveDown?: boolean;
   onPlayToggle: (track: Track) => void;
   onPlayNext?: (track: Track) => void;
-  onDownload?: (track: Track) => void;
   onExportFile?: (track: Track) => void;
   onEditTrack?: (track: Track) => void;
   onTrimTrack?: (track: Track) => void;
@@ -46,13 +42,11 @@ export function TrackRow({
   index,
   isActive,
   isPlaying,
-  isDownloading,
   showDragHandle = false,
   canMoveUp = false,
   canMoveDown = false,
   onPlayToggle,
   onPlayNext,
-  onDownload,
   onExportFile,
   onEditTrack,
   onTrimTrack,
@@ -162,27 +156,7 @@ export function TrackRow({
       )}
 
       <div className="flex shrink-0 items-center gap-0.5">
-        {track.source === 'audius' && onDownload && !track.isOfflineCached && (
-          <button
-            type="button"
-            disabled={isDownloading || !track.isDownloadable}
-            onClick={() => onDownload(track)}
-            aria-label={`Download ${track.title}`}
-            className={`flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
-              track.isDownloadable
-                ? 'text-zinc-400 hover:bg-white/10 hover:text-emerald-400'
-                : 'cursor-not-allowed text-zinc-700'
-            }`}
-          >
-            {isDownloading ? (
-              <Loader2 className="h-4 w-4 animate-spin text-rose-400" />
-            ) : (
-              <Download className="h-4 w-4" />
-            )}
-          </button>
-        )}
-
-        {track.isOfflineCached && onExportFile ? (
+        {track.isOfflineCached && onExportFile && (
           <button
             type="button"
             onClick={() => onExportFile(track)}
@@ -192,13 +166,6 @@ export function TrackRow({
           >
             <Download className="h-4 w-4" />
           </button>
-        ) : (
-          track.isOfflineCached &&
-          track.source === 'audius' && (
-            <span className="flex h-10 w-10 items-center justify-center text-emerald-400">
-              <Check className="h-4 w-4" />
-            </span>
-          )
         )}
 
         <button

@@ -1,5 +1,4 @@
 import {
-  Download,
   FileAudio,
   HardDrive,
   Smartphone,
@@ -25,7 +24,6 @@ interface DownloadsViewProps {
   onRemoveTrack: (track: Track) => void;
   onAddToPlaylist: (track: Track) => void;
   onOpenTransfer: () => void;
-  onBrowseFreeDownloads: () => void;
 }
 
 export function DownloadsView({
@@ -43,7 +41,6 @@ export function DownloadsView({
   onRemoveTrack,
   onAddToPlaylist,
   onOpenTransfer,
-  onBrowseFreeDownloads,
 }: DownloadsViewProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -198,19 +195,9 @@ export function DownloadsView({
           </p>
           <p className="mx-auto mt-1 max-w-sm text-xs text-zinc-500">
             {filter === 'offline'
-              ? 'Import your own MP3/M4A/WAV files above, transfer from your phone or PC, or download free tracks from Open Catalog.'
+              ? 'Import your own MP3/M4A/WAV files above, record a track, or transfer from your phone or PC.'
               : 'Tap the bookmark icon next to any YouTube search result to save it here.'}
           </p>
-          {filter === 'offline' && (
-            <button
-              type="button"
-              onClick={onBrowseFreeDownloads}
-              className="mt-5 inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#FAFAFA] px-5 text-xs font-semibold text-[#050507] transition-colors hover:bg-white"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>Find Free Downloads</span>
-            </button>
-          )}
         </div>
       ) : (
         <div className="divide-y divide-white/[0.05]">
@@ -221,7 +208,6 @@ export function DownloadsView({
               index={idx}
               isActive={activeTrackId === track.id}
               isPlaying={isPlaying}
-              isDownloading={false}
               onPlayToggle={(t) => onPlayTrack(t, visible)}
               onPlayNext={onPlayNext}
               onExportFile={onExportFile}

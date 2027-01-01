@@ -1,6 +1,9 @@
 interface NoctuneNativeBridge {
   setPlaybackState?: (playing: boolean, title: string, artist: string) => void;
   setKeepScreenOn?: (keepOn: boolean) => void;
+  setScreenBrightness?: (brightness: number) => void;
+  isPipSupported?: () => boolean;
+  enterPictureInPicture?: () => void;
   areNotificationsEnabled?: () => boolean;
   isBatteryUnrestricted?: () => boolean;
   getAppVersion?: () => string;
@@ -84,6 +87,40 @@ export function syncNativeKeepScreenOn(keepOn: boolean): void {
   } catch {
     // Ignore when bridge is unavailable (web browser)
   }
+}
+
+export function syncNativeScreenDim(dim: boolean): void {
+  try {
+    // 0.01f = minimum hardware backlight; -1f = restore Android system brightness
+    getNativeBridge()?.setScreenBrightness?.(dim ? 0.01 : -1.0);
+  } catch {
+    // Ignore when bridge is unavailable (web browser)
+  }
+}
+
+export function isNativePipSupported(): boolean {
+  try {
+    return Boolean(getNativeBridge()?.isPipSupported?.());
+  } catch {
+    return false;
+  }
+}
+
+export function enterNativePip(): void {
+  try {
+    getNativeBridge()?.enterPictureInPicture?.();
+  } catch {
+    // Ignore when bridge is unavailable (web browser)
+  }
+}
+
+export function subscribeNativePipMode(onChange: (isInPip: boolean) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const listener = (event: Event) => {
+    onChange(Boolean((event as CustomEvent<boolean>).detail));
+  };
+  window.addEventListener('noctune-pip-changed', listener);
+  return () => window.removeEventListener('noctune-pip-changed', listener);
 }
 
 export function subscribeNativeMediaControls(handlers: {

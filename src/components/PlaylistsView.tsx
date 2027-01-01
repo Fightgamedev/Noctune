@@ -74,7 +74,7 @@ export function PlaylistsView({
           <p className="mt-1 text-sm text-zinc-400">
             {selected
               ? selected.description || `${selectedTracks.length} saved tracks`
-              : 'Mix YouTube audio, Open Catalog tracks, and offline files in one list.'}
+              : 'Mix YouTube audio and offline files in one list.'}
           </p>
         </div>
 
@@ -216,7 +216,6 @@ export function PlaylistsView({
                     index={idx}
                     isActive={activeTrackId === track.id}
                     isPlaying={isPlaying}
-                    isDownloading={false}
                     showDragHandle={selectedTracks.length > 1}
                     canMoveUp={idx > 0}
                     canMoveDown={idx < selectedTracks.length - 1}

@@ -2,22 +2,27 @@ import {
   BatteryCharging,
   Bell,
   CheckCircle2,
+  Lock,
   LockOpen,
   Pause,
+  PictureInPicture2,
   Play,
-  SlidersHorizontal,
   SkipBack,
   SkipForward,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {useWakeLock} from '../hooks/useWakeLock';
 import {formatDuration} from '../lib/constants';
 import {
+  enterNativePip,
   getAndroidReadiness,
   isNativeAndroidBridgeAvailable,
+  isNativePipSupported,
   openAndroidNotificationSettings,
   requestAndroidUnrestrictedBattery,
+  syncNativeScreenDim,
   type AndroidReadinessStatus,
 } from '../lib/nativeAudio';
 import type {Track} from '../types/music';
@@ -36,6 +41,8 @@ interface PocketModeOverlayProps {
   onClose: () => void;
 }
 
+const HOLD_UNLOCK_MS = 1200;
+
 export function PocketModeOverlay({
   open,
   track,
@@ -49,28 +56,127 @@ export function PocketModeOverlay({
   onNext,
   onClose,
 }: PocketModeOverlayProps) {
-  const {isLocked} = useWakeLock(open);
+  const {isLocked: wakeLocked} = useWakeLock(open);
   const [clock, setClock] = useState(() =>
     new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})
   );
   const [setupOpen, setSetupOpen] = useState(false);
+  const [touchLocked, setTouchLocked] = useState(false);
+  const [showLockHint, setShowLockHint] = useState(false);
+  const [holdProgress, setHoldProgress] = useState(0);
   const [readiness, setReadiness] = useState<AndroidReadinessStatus | null>(null);
   const hasNativeAndroid = isNativeAndroidBridgeAvailable();
+  const canUsePip = hasNativeAndroid && isNativePipSupported();
+
+  const holdStartRef = useRef<number | null>(null);
+  const holdRafRef = useRef<number | null>(null);
+  const hintTimerRef = useRef<number | null>(null);
 
   const refreshReadiness = useCallback(() => {
     setReadiness(getAndroidReadiness());
   }, []);
 
+  const clearHoldTimers = useCallback(() => {
+    if (holdRafRef.current !== null) {
+      window.cancelAnimationFrame(holdRafRef.current);
+      holdRafRef.current = null;
+    }
+    holdStartRef.current = null;
+    setHoldProgress(0);
+  }, []);
+
+  const clearHintTimer = useCallback(() => {
+    if (hintTimerRef.current !== null) {
+      window.clearTimeout(hintTimerRef.current);
+      hintTimerRef.current = null;
+    }
+  }, []);
+
+  const flashLockHint = useCallback(() => {
+    setShowLockHint(true);
+    clearHintTimer();
+    hintTimerRef.current = window.setTimeout(() => {
+      setShowLockHint(false);
+      hintTimerRef.current = null;
+    }, 1800);
+  }, [clearHintTimer]);
+
+  const enterTouchLock = useCallback(() => {
+    setSetupOpen(false);
+    setTouchLocked(true);
+    syncNativeScreenDim(true);
+    flashLockHint();
+    try {
+      const el = document.documentElement;
+      if (!document.fullscreenElement && typeof el.requestFullscreen === 'function') {
+        void el.requestFullscreen().catch(() => {});
+      }
+    } catch {
+      // Fullscreen optional
+    }
+  }, [flashLockHint]);
+
+  const exitTouchLock = useCallback(() => {
+    clearHoldTimers();
+    clearHintTimer();
+    setShowLockHint(false);
+    setTouchLocked(false);
+    syncNativeScreenDim(false);
+    try {
+      if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+        void document.exitFullscreen().catch(() => {});
+      }
+    } catch {
+      // Ignore fullscreen exit errors
+    }
+  }, [clearHintTimer, clearHoldTimers]);
+
+  const handleHoldStart = useCallback(() => {
+    clearHoldTimers();
+    setShowLockHint(true);
+    clearHintTimer();
+    holdStartRef.current = performance.now();
+
+    const tick = (now: number) => {
+      if (holdStartRef.current === null) return;
+      const elapsed = now - holdStartRef.current;
+      const ratio = Math.min(1, elapsed / HOLD_UNLOCK_MS);
+      setHoldProgress(ratio);
+      if (ratio >= 1) {
+        exitTouchLock();
+        return;
+      }
+      holdRafRef.current = window.requestAnimationFrame(tick);
+    };
+    holdRafRef.current = window.requestAnimationFrame(tick);
+  }, [clearHintTimer, clearHoldTimers, exitTouchLock]);
+
+  const handleHoldEnd = useCallback(() => {
+    if (holdStartRef.current === null) return;
+    clearHoldTimers();
+    flashLockHint();
+  }, [clearHoldTimers, flashLockHint]);
+
   useEffect(() => {
     if (!open) {
       setSetupOpen(false);
+      setTouchLocked(false);
+      setShowLockHint(false);
+      clearHoldTimers();
+      clearHintTimer();
+      syncNativeScreenDim(false);
       return;
     }
     const id = window.setInterval(() => {
       setClock(new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}));
     }, 15_000);
-    return () => window.clearInterval(id);
-  }, [open]);
+    return () => {
+      window.clearInterval(id);
+      clearHoldTimers();
+      clearHintTimer();
+      syncNativeScreenDim(false);
+    };
+  }, [clearHintTimer, clearHoldTimers, open]);
 
   useEffect(() => {
     if (!open || !hasNativeAndroid) return;
@@ -90,6 +196,58 @@ export function PocketModeOverlay({
   const pct = safeDur > 0 ? Math.min(100, (currentTime / safeDur) * 100) : 0;
   const needsSetup =
     Boolean(readiness) && (!readiness!.notificationsEnabled || !readiness!.batteryUnrestricted);
+  const ringCircumference = 2 * Math.PI * 26;
+
+  // Pitch-black touch-locked screen: blocks pocket bumps while keeping YouTube playing
+  if (touchLocked) {
+    return (
+      <div
+        className="fixed inset-0 z-[90] flex flex-col items-center justify-center bg-black select-none touch-none"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Pocket Screen Locked"
+        onPointerDown={handleHoldStart}
+        onPointerUp={handleHoldEnd}
+        onPointerCancel={handleHoldEnd}
+        onPointerLeave={handleHoldEnd}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        <div
+          className={`flex flex-col items-center gap-3 transition-opacity duration-200 ${
+            showLockHint || holdProgress > 0 ? 'opacity-70' : 'opacity-0'
+          }`}
+        >
+          <div className="relative flex h-16 w-16 items-center justify-center">
+            <svg className="h-16 w-16 -rotate-90" viewBox="0 0 60 60" aria-hidden="true">
+              <circle
+                cx="30"
+                cy="30"
+                r="26"
+                fill="none"
+                stroke="rgba(255,255,255,0.16)"
+                strokeWidth="3"
+              />
+              <circle
+                cx="30"
+                cy="30"
+                r="26"
+                fill="none"
+                stroke="rgba(255,255,255,0.85)"
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeDasharray={ringCircumference}
+                strokeDashoffset={ringCircumference * (1 - holdProgress)}
+              />
+            </svg>
+            <Lock className="absolute h-5 w-5 text-zinc-200" />
+          </div>
+          <p className="text-xs font-medium tracking-wide text-zinc-300">
+            {holdProgress > 0 ? 'Keep holding to unlock' : 'Hold anywhere to unlock'}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -99,13 +257,17 @@ export function PocketModeOverlay({
       aria-label="Pocket Mode"
       onDoubleClick={onClose}
     >
-      {/* Dim clock & keep-awake confirmation */}
-      <div className="flex flex-col items-center gap-2 text-center opacity-55">
+      {/* Dim clock & clear playback status */}
+      <div className="flex flex-col items-center gap-2 text-center opacity-65">
         <div className="font-mono text-4xl font-normal tracking-tight tabular-nums text-zinc-300">
           {clock}
         </div>
-        <p className="text-xs text-zinc-500">
-          {isLocked || hasNativeAndroid ? 'Screen kept awake · OLED dim' : 'Dim screen mode active'}
+        <p className="max-w-[270px] text-xs leading-relaxed text-zinc-400">
+          {track?.source === 'youtube'
+            ? 'Use Mini Window to read Reddit or Lock Screen for black pocket play'
+            : wakeLocked || hasNativeAndroid
+              ? 'Screen kept awake · keeps playing if locked'
+              : 'Dim screen mode active'}
           {sleepLabel ? ` · Sleep ${sleepLabel}` : ''}
           {Math.abs(playbackRate - 1) > 0.01 ? ` · ${playbackRate.toFixed(2)}×` : ''}
         </p>
@@ -113,14 +275,14 @@ export function PocketModeOverlay({
 
       {/* Ultra-dim centered track & minimal controls */}
       <div className="flex w-full max-w-xs flex-col items-center gap-7 text-center">
-        <div className="w-full space-y-1.5 opacity-65">
+        <div className="w-full space-y-1.5 opacity-70">
           <h2 className="truncate text-lg font-medium text-zinc-200">
             {track?.title || 'Nothing playing'}
           </h2>
           <p className="truncate text-xs text-zinc-500">{track?.artist || ''}</p>
         </div>
 
-        <div className="w-full space-y-2 opacity-50">
+        <div className="w-full space-y-2 opacity-55">
           <div className="h-[2px] w-full overflow-hidden rounded-full bg-zinc-900">
             <div className="h-full bg-zinc-500 transition-all duration-300" style={{width: `${pct}%`}} />
           </div>
@@ -130,7 +292,7 @@ export function PocketModeOverlay({
           </div>
         </div>
 
-        <div className="flex items-center gap-6 opacity-60">
+        <div className="flex items-center gap-6 opacity-70">
           <button
             type="button"
             onClick={onPrev}
@@ -163,37 +325,69 @@ export function PocketModeOverlay({
       </div>
 
       {/* Bottom actions */}
-      <div className="flex flex-col items-center gap-3">
-        {hasNativeAndroid && (
+      <div className="flex w-full max-w-xs flex-col items-center gap-2.5">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            enterTouchLock();
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
+          className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full border border-zinc-600 bg-zinc-900 px-6 text-sm font-semibold text-zinc-100 transition-colors hover:bg-zinc-800"
+        >
+          <Lock className="h-4 w-4" />
+          <span>Lock Screen (Black OLED)</span>
+        </button>
+
+        {canUsePip && (
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              refreshReadiness();
-              setSetupOpen(true);
+              exitTouchLock();
+              onClose();
+              enterNativePip();
             }}
             onDoubleClick={(e) => e.stopPropagation()}
-            className={`inline-flex min-h-[44px] items-center gap-2 rounded-full border px-5 py-2 text-xs font-medium transition-colors ${
-              needsSetup
-                ? 'border-zinc-500 bg-zinc-900 text-zinc-100 hover:bg-zinc-800'
-                : 'border-zinc-800/80 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
-            }`}
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-zinc-800 bg-zinc-950 px-5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-white"
           >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            <span>
-              {needsSetup ? 'Background Setup Needed' : 'Background Setup'}
-            </span>
+            <PictureInPicture2 className="h-3.5 w-3.5" />
+            <span>Mini Window (Use Other Apps)</span>
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={onClose}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-zinc-800/80 bg-zinc-950 px-5 py-2 text-xs font-medium text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-200"
-        >
-          <LockOpen className="h-3.5 w-3.5" />
-          <span>Exit Pocket Mode</span>
-        </button>
+        <div className="flex w-full items-center justify-center gap-2.5 pt-1">
+          {hasNativeAndroid && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                refreshReadiness();
+                setSetupOpen(true);
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+              className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-full border px-4 text-xs font-medium transition-colors ${
+                needsSetup
+                  ? 'border-zinc-500 bg-zinc-900 text-zinc-100 hover:bg-zinc-800'
+                  : 'border-zinc-800/80 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>{needsSetup ? 'Setup' : 'Background'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onClose}
+            className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-zinc-800/80 bg-zinc-950 px-5 text-xs font-medium text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-200 ${
+              hasNativeAndroid ? 'flex-1' : 'w-full'
+            }`}
+          >
+            <LockOpen className="h-3.5 w-3.5" />
+            <span>Exit</span>
+          </button>
+        </div>
       </div>
 
       {/* Android-only Background Playback Setup Drawer */}
@@ -232,23 +426,20 @@ export function PocketModeOverlay({
             </div>
 
             <div className="space-y-3">
-              {/* Notifications row */}
               <div className="rounded-xl border border-white/10 bg-[#15151B] p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3">
-                    {readiness?.notificationsEnabled ? (
-                      <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
-                    ) : (
-                      <Bell className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
-                    )}
-                    <div>
-                      <p className="text-sm font-medium text-[#FAFAFA]">Notifications</p>
-                      <p className="text-xs text-zinc-400">
-                        {readiness?.notificationsEnabled
-                          ? 'On · Lock-screen controls enabled'
-                          : 'Off · Required for lock-screen controls'}
-                      </p>
-                    </div>
+                <div className="flex items-start gap-3">
+                  {readiness?.notificationsEnabled ? (
+                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
+                  ) : (
+                    <Bell className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
+                  )}
+                  <div>
+                    <p className="text-sm font-medium text-[#FAFAFA]">Notifications</p>
+                    <p className="text-xs text-zinc-400">
+                      {readiness?.notificationsEnabled
+                        ? 'On · Lock-screen controls enabled'
+                        : 'Off · Required for lock-screen controls'}
+                    </p>
                   </div>
                 </div>
                 <button
@@ -260,23 +451,20 @@ export function PocketModeOverlay({
                 </button>
               </div>
 
-              {/* Battery row */}
               <div className="rounded-xl border border-white/10 bg-[#15151B] p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3">
-                    {readiness?.batteryUnrestricted ? (
-                      <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
-                    ) : (
-                      <BatteryCharging className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
-                    )}
-                    <div>
-                      <p className="text-sm font-medium text-[#FAFAFA]">Battery Usage</p>
-                      <p className="text-xs text-zinc-400">
-                        {readiness?.batteryUnrestricted
-                          ? 'Unrestricted · Protected from sleep'
-                          : 'Optimized · Phone may stop background audio'}
-                      </p>
-                    </div>
+                <div className="flex items-start gap-3">
+                  {readiness?.batteryUnrestricted ? (
+                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
+                  ) : (
+                    <BatteryCharging className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
+                  )}
+                  <div>
+                    <p className="text-sm font-medium text-[#FAFAFA]">Battery Usage</p>
+                    <p className="text-xs text-zinc-400">
+                      {readiness?.batteryUnrestricted
+                        ? 'Unrestricted · Protected from sleep'
+                        : 'Optimized · Phone may stop background audio'}
+                    </p>
                   </div>
                 </div>
                 <button
@@ -289,7 +477,14 @@ export function PocketModeOverlay({
               </div>
 
               <p className="rounded-xl border border-white/[0.08] bg-black/40 p-3 text-xs leading-relaxed text-zinc-300">
-                Keep Pocket Mode open for black OLED screen dimming with YouTube tracks. Open Catalog and local songs also keep playing with the power button pressed.
+                <strong>Using other apps (Reddit, Messages, etc.):</strong> Swipe home while playing
+                to shrink Noctune into a floating <strong>Mini Window (Picture-in-Picture)</strong>{' '}
+                with Previous, Play/Pause, and Next buttons so YouTube keeps playing while you read.
+                <br />
+                <br />
+                <strong>Screen off in your pocket:</strong> YouTube pauses embedded players when the
+                app is completely invisible. Use <strong>Lock Screen (Black OLED)</strong> above for
+                YouTube, or play imported/recorded files for physical power-button screen-off audio.
               </p>
             </div>
           </div>

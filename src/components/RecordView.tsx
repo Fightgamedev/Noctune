@@ -50,10 +50,8 @@ interface RecordViewProps {
   reviewBeforeSave: boolean;
   autoRecordOnPlay: boolean;
   autoDownloadOnSave: boolean;
-  autoSaveCatalogOnEnd: boolean;
   lastSavedRecording: Track | null;
   recordings: Track[];
-  downloadingIds: Set<string>;
   onModeChange: (mode: RecordingMode) => void;
   onQualityChange: (q: RecordingQuality) => void;
   onSelectDeviceId: (deviceId: string) => void;
@@ -66,7 +64,6 @@ interface RecordViewProps {
   onToggleReviewBeforeSave: () => void;
   onToggleAutoRecordOnPlay: () => void;
   onToggleAutoDownloadOnSave: () => void;
-  onToggleAutoSaveCatalog: () => void;
   onPlayTrack: (track: Track, list: Track[]) => void;
   onPlayNext: (track: Track) => void;
   onExportFile: (track: Track) => void;
@@ -151,10 +148,8 @@ export function RecordView({
   reviewBeforeSave,
   autoRecordOnPlay,
   autoDownloadOnSave,
-  autoSaveCatalogOnEnd,
   lastSavedRecording,
   recordings,
-  downloadingIds,
   onModeChange,
   onQualityChange,
   onSelectDeviceId,
@@ -167,7 +162,6 @@ export function RecordView({
   onToggleReviewBeforeSave,
   onToggleAutoRecordOnPlay,
   onToggleAutoDownloadOnSave,
-  onToggleAutoSaveCatalog,
   onPlayTrack,
   onPlayNext,
   onExportFile,
@@ -593,13 +587,6 @@ export function RecordView({
           activeColor="emerald"
           onToggle={onToggleAutoDownloadOnSave}
         />
-        <ToggleRow
-          title="Auto-save Open Catalog songs"
-          description="Saves downloadable catalog songs offline after a full play."
-          checked={autoSaveCatalogOnEnd}
-          activeColor="emerald"
-          onToggle={onToggleAutoSaveCatalog}
-        />
       </section>
 
       {/* Recent Recordings */}
@@ -627,7 +614,6 @@ export function RecordView({
                 index={idx}
                 isActive={activeTrack?.id === track.id}
                 isPlaying={isPlaying}
-                isDownloading={downloadingIds.has(track.id)}
                 onPlayToggle={(t) => onPlayTrack(t, recordings)}
                 onPlayNext={onPlayNext}
                 onExportFile={onExportFile}

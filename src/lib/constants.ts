@@ -11,18 +11,6 @@ export const FALLBACK_COVERS = [
   STUDIO_ASSETS.nightTape,
 ];
 
-export const DISCOVER_GENRES = [
-  'All',
-  'Electronic',
-  'Lo-Fi',
-  'Hip-Hop/Rap',
-  'Ambient',
-  'Indie',
-  'House',
-  'R&B/Soul',
-  'Jazz',
-] as const;
-
 export function getFallbackArtwork(seed: string): string {
   let hash = 0;
   for (let i = 0; i < seed.length; i++) {

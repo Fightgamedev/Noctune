@@ -118,10 +118,957 @@ jobs:
         run: |
           mkdir -p android/app/src/main/java/com/noctune/player
           mkdir -p android/app/src/main/res/layout
-          cp native/android/MainActivity.java android/app/src/main/java/com/noctune/player/MainActivity.java
-          cp native/android/KeepAliveWebView.java android/app/src/main/java/com/noctune/player/KeepAliveWebView.java
-          cp native/android/PlaybackKeepAliveService.java android/app/src/main/java/com/noctune/player/PlaybackKeepAliveService.java
-          cp native/android/capacitor_bridge_layout_main.xml android/app/src/main/res/layout/capacitor_bridge_layout_main.xml
+
+          cat <<'EOF' > android/app/src/main/res/layout/capacitor_bridge_layout_main.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <androidx.coordinatorlayout.widget.CoordinatorLayout
+              xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent">
+
+              <com.noctune.player.KeepAliveWebView
+                  android:id="@+id/webview"
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent" />
+
+          </androidx.coordinatorlayout.widget.CoordinatorLayout>
+          EOF
+
+          cat <<'EOF' > android/app/src/main/java/com/noctune/player/KeepAliveWebView.java
+          package com.noctune.player;
+
+          import android.content.Context;
+          import android.util.AttributeSet;
+          import android.view.View;
+          import com.getcapacitor.CapacitorWebView;
+
+          public class KeepAliveWebView extends CapacitorWebView {
+              public KeepAliveWebView(Context context, AttributeSet attrs) {
+                  super(context, attrs);
+              }
+
+              @Override
+              protected void onWindowVisibilityChanged(int visibility) {
+                  if (MainActivity.isPlaybackActive && visibility != View.VISIBLE) {
+                      super.onWindowVisibilityChanged(View.VISIBLE);
+                      return;
+                  }
+                  super.onWindowVisibilityChanged(visibility);
+              }
+
+              @Override
+              public void dispatchWindowVisibilityChanged(int visibility) {
+                  if (MainActivity.isPlaybackActive && visibility != View.VISIBLE) {
+                      super.dispatchWindowVisibilityChanged(View.VISIBLE);
+                      return;
+                  }
+                  super.dispatchWindowVisibilityChanged(visibility);
+              }
+
+              @Override
+              protected void onVisibilityChanged(View changedView, int visibility) {
+                  if (MainActivity.isPlaybackActive && visibility != View.VISIBLE) {
+                      super.onVisibilityChanged(changedView, View.VISIBLE);
+                      return;
+                  }
+                  super.onVisibilityChanged(changedView, visibility);
+              }
+
+              @Override
+              public int getWindowVisibility() {
+                  if (MainActivity.isPlaybackActive) {
+                      return View.VISIBLE;
+                  }
+                  return super.getWindowVisibility();
+              }
+
+              @Override
+              public void onPause() {
+                  if (MainActivity.isPlaybackActive) {
+                      return;
+                  }
+                  super.onPause();
+              }
+
+              @Override
+              public void pauseTimers() {
+                  if (MainActivity.isPlaybackActive) {
+                      return;
+                  }
+                  super.pauseTimers();
+              }
+          }
+          EOF
+
+          cat <<'EOF' > android/app/src/main/java/com/noctune/player/PlaybackKeepAliveService.java
+          package com.noctune.player;
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.app.Service;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.pm.ServiceInfo;
+          import android.graphics.drawable.Icon;
+          import android.media.AudioAttributes;
+          import android.media.AudioFocusRequest;
+          import android.media.AudioManager;
+          import android.media.MediaMetadata;
+          import android.media.session.MediaSession;
+          import android.media.session.PlaybackState;
+          import android.net.wifi.WifiManager;
+          import android.os.Build;
+          import android.os.IBinder;
+          import android.os.PowerManager;
+
+          public class PlaybackKeepAliveService extends Service {
+              public static final String CHANNEL_ID = "noctune_playback";
+              public static final int NOTIFICATION_ID = 1001;
+
+              public static final String ACTION_START = "com.noctune.player.ACTION_START";
+              public static final String ACTION_CONTROL = "com.noctune.player.ACTION_CONTROL";
+              public static final String EXTRA_COMMAND = "command";
+              public static final String EXTRA_TITLE = "title";
+              public static final String EXTRA_ARTIST = "artist";
+
+              private PowerManager.WakeLock wakeLock;
+              private WifiManager.WifiLock wifiLock;
+              private MediaSession mediaSession;
+              private AudioManager audioManager;
+              private AudioFocusRequest audioFocusRequest;
+
+              private final AudioManager.OnAudioFocusChangeListener focusChangeListener = focusChange -> {
+                  if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
+                      dispatchControl("pause");
+                  }
+              };
+
+              @Override
+              public void onCreate() {
+                  super.onCreate();
+                  audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                  createNotificationChannel();
+                  initMediaSession();
+                  acquireLocks();
+                  requestAudioFocus();
+              }
+
+              @Override
+              public int onStartCommand(Intent intent, int flags, int startId) {
+                  String title = "Noctune";
+                  String artist = "Playing in background";
+
+                  if (intent != null) {
+                      String action = intent.getAction();
+                      if ("play".equals(action)
+                          || "pause".equals(action)
+                          || "toggle".equals(action)
+                          || "next".equals(action)
+                          || "prev".equals(action)) {
+                          dispatchControl(action);
+                          return START_STICKY;
+                      }
+                      String extraTitle = intent.getStringExtra(EXTRA_TITLE);
+                      String extraArtist = intent.getStringExtra(EXTRA_ARTIST);
+                      if (extraTitle != null && !extraTitle.trim().isEmpty()) {
+                          title = extraTitle.trim();
+                      }
+                      if (extraArtist != null && !extraArtist.trim().isEmpty()) {
+                          artist = extraArtist.trim();
+                      }
+                  }
+
+                  acquireLocks();
+                  requestAudioFocus();
+                  updateMediaSession(title, artist);
+                  Notification notification = buildNotification(title, artist);
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                      startForeground(
+                          NOTIFICATION_ID,
+                          notification,
+                          ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                      );
+                  } else {
+                      startForeground(NOTIFICATION_ID, notification);
+                  }
+
+                  return START_STICKY;
+              }
+
+              private void dispatchControl(String command) {
+                  Intent broadcast = new Intent(ACTION_CONTROL);
+                  broadcast.setPackage(getPackageName());
+                  broadcast.putExtra(EXTRA_COMMAND, command);
+                  sendBroadcast(broadcast);
+              }
+
+              private void initMediaSession() {
+                  if (mediaSession != null) return;
+                  mediaSession = new MediaSession(this, "NoctuneMediaSession");
+                  mediaSession.setCallback(new MediaSession.Callback() {
+                      @Override
+                      public void onPlay() {
+                          dispatchControl("play");
+                      }
+
+                      @Override
+                      public void onPause() {
+                          dispatchControl("pause");
+                      }
+
+                      @Override
+                      public void onSkipToNext() {
+                          dispatchControl("next");
+                      }
+
+                      @Override
+                      public void onSkipToPrevious() {
+                          dispatchControl("prev");
+                      }
+
+                      @Override
+                      public void onStop() {
+                          dispatchControl("pause");
+                      }
+                  });
+                  mediaSession.setActive(true);
+              }
+
+              private void updateMediaSession(String title, String artist) {
+                  if (mediaSession == null) {
+                      initMediaSession();
+                  }
+                  MediaMetadata metadata = new MediaMetadata.Builder()
+                      .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                      .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+                      .build();
+                  mediaSession.setMetadata(metadata);
+
+                  long actions = PlaybackState.ACTION_PLAY
+                      | PlaybackState.ACTION_PAUSE
+                      | PlaybackState.ACTION_PLAY_PAUSE
+                      | PlaybackState.ACTION_SKIP_TO_NEXT
+                      | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                      | PlaybackState.ACTION_STOP;
+                  PlaybackState state = new PlaybackState.Builder()
+                      .setActions(actions)
+                      .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1.0f)
+                      .build();
+                  mediaSession.setPlaybackState(state);
+                  mediaSession.setActive(true);
+              }
+
+              @SuppressWarnings("deprecation")
+              private void requestAudioFocus() {
+                  if (audioManager == null) return;
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          if (audioFocusRequest == null) {
+                              AudioAttributes attrs = new AudioAttributes.Builder()
+                                  .setUsage(AudioAttributes.USAGE_MEDIA)
+                                  .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                  .build();
+                              audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                                  .setAudioAttributes(attrs)
+                                  .setAcceptsDelayedFocusGain(true)
+                                  .setOnAudioFocusChangeListener(focusChangeListener)
+                                  .build();
+                          }
+                          audioManager.requestAudioFocus(audioFocusRequest);
+                      } else {
+                          audioManager.requestAudioFocus(
+                              focusChangeListener,
+                              AudioManager.STREAM_MUSIC,
+                              AudioManager.AUDIOFOCUS_GAIN
+                          );
+                      }
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              @SuppressWarnings("deprecation")
+              private void abandonAudioFocus() {
+                  if (audioManager == null) return;
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          if (audioFocusRequest != null) {
+                              audioManager.abandonAudioFocusRequest(audioFocusRequest);
+                          }
+                      } else {
+                          audioManager.abandonAudioFocus(focusChangeListener);
+                      }
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private void createNotificationChannel() {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      NotificationChannel channel = new NotificationChannel(
+                          CHANNEL_ID,
+                          "Background Audio Playback",
+                          NotificationManager.IMPORTANCE_LOW
+                      );
+                      channel.setDescription("Keeps Noctune music playing when the screen is locked.");
+                      channel.setSound(null, null);
+                      channel.enableVibration(false);
+                      channel.setShowBadge(false);
+
+                      NotificationManager manager =
+                          (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                      if (manager != null) {
+                          manager.createNotificationChannel(channel);
+                      }
+                  }
+              }
+
+              private PendingIntent makeActionIntent(String action, int requestCode) {
+                  Intent i = new Intent(this, PlaybackKeepAliveService.class);
+                  i.setAction(action);
+                  return PendingIntent.getService(
+                      this,
+                      requestCode,
+                      i,
+                      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                  );
+              }
+
+              @SuppressWarnings("deprecation")
+              private Notification buildNotification(String title, String artist) {
+                  Intent openIntent = new Intent(this, MainActivity.class);
+                  openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                  PendingIntent contentPending = PendingIntent.getActivity(
+                      this,
+                      0,
+                      openIntent,
+                      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                  );
+
+                  Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                      ? new Notification.Builder(this, CHANNEL_ID)
+                      : new Notification.Builder(this);
+
+                  builder
+                      .setSmallIcon(getApplicationInfo().icon)
+                      .setContentTitle(title)
+                      .setContentText(artist)
+                      .setContentIntent(contentPending)
+                      .setOngoing(true)
+                      .setOnlyAlertOnce(true)
+                      .setVisibility(Notification.VISIBILITY_PUBLIC)
+                      .addAction(
+                          new Notification.Action.Builder(
+                              Icon.createWithResource(this, android.R.drawable.ic_media_previous),
+                              "Previous",
+                              makeActionIntent("prev", 1)
+                          ).build()
+                      )
+                      .addAction(
+                          new Notification.Action.Builder(
+                              Icon.createWithResource(this, android.R.drawable.ic_media_pause),
+                              "Pause",
+                              makeActionIntent("pause", 2)
+                          ).build()
+                      )
+                      .addAction(
+                          new Notification.Action.Builder(
+                              Icon.createWithResource(this, android.R.drawable.ic_media_next),
+                              "Next",
+                              makeActionIntent("next", 3)
+                          ).build()
+                      );
+
+                  if (mediaSession != null) {
+                      builder.setStyle(
+                          new Notification.MediaStyle()
+                              .setMediaSession(mediaSession.getSessionToken())
+                              .setShowActionsInCompactView(0, 1, 2)
+                      );
+                  }
+
+                  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                      builder.setPriority(Notification.PRIORITY_LOW);
+                  }
+
+                  return builder.build();
+              }
+
+              @SuppressWarnings("deprecation")
+              private void acquireLocks() {
+                  try {
+                      if (wakeLock == null) {
+                          PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                          if (pm != null) {
+                              wakeLock = pm.newWakeLock(
+                                  PowerManager.PARTIAL_WAKE_LOCK,
+                                  "Noctune::PlaybackWakeLock"
+                              );
+                              wakeLock.setReferenceCounted(false);
+                          }
+                      }
+                      if (wakeLock != null && !wakeLock.isHeld()) {
+                          wakeLock.acquire();
+                      }
+                  } catch (Exception ignored) {
+                  }
+
+                  try {
+                      if (wifiLock == null) {
+                          WifiManager wm = (WifiManager) getApplicationContext()
+                              .getSystemService(Context.WIFI_SERVICE);
+                          if (wm != null) {
+                              int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                                  ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                                  : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                              wifiLock = wm.createWifiLock(mode, "Noctune::PlaybackWifiLock");
+                              wifiLock.setReferenceCounted(false);
+                          }
+                      }
+                      if (wifiLock != null && !wifiLock.isHeld()) {
+                          wifiLock.acquire();
+                      }
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private void releaseLocks() {
+                  try {
+                      if (wakeLock != null && wakeLock.isHeld()) {
+                          wakeLock.release();
+                      }
+                  } catch (Exception ignored) {
+                  }
+                  try {
+                      if (wifiLock != null && wifiLock.isHeld()) {
+                          wifiLock.release();
+                      }
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              @Override
+              @SuppressWarnings("deprecation")
+              public void onDestroy() {
+                  abandonAudioFocus();
+                  if (mediaSession != null) {
+                      try {
+                          mediaSession.setActive(false);
+                          mediaSession.release();
+                      } catch (Exception ignored) {
+                      }
+                      mediaSession = null;
+                  }
+                  releaseLocks();
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                      stopForeground(STOP_FOREGROUND_REMOVE);
+                  } else {
+                      stopForeground(true);
+                  }
+                  super.onDestroy();
+              }
+
+              @Override
+              public IBinder onBind(Intent intent) {
+                  return null;
+              }
+          }
+          EOF
+
+          cat <<'EOF' > android/app/src/main/java/com/noctune/player/MainActivity.java
+          package com.noctune.player;
+
+          import android.Manifest;
+          import android.app.PendingIntent;
+          import android.app.PictureInPictureParams;
+          import android.app.RemoteAction;
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.IntentFilter;
+          import android.content.pm.PackageInfo;
+          import android.content.pm.PackageManager;
+          import android.content.res.Configuration;
+          import android.graphics.drawable.Icon;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.os.PowerManager;
+          import android.provider.Settings;
+          import android.util.Rational;
+          import android.view.WindowManager;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebView;
+          import androidx.core.app.ActivityCompat;
+          import androidx.core.app.NotificationManagerCompat;
+          import androidx.core.content.ContextCompat;
+          import com.getcapacitor.BridgeActivity;
+          import java.util.ArrayList;
+          import java.util.List;
+
+          public class MainActivity extends BridgeActivity {
+              public static volatile boolean isPlaybackActive = false;
+              public static volatile boolean isInPipMode = false;
+              private static final int REQ_NOTIFICATIONS = 4041;
+              private boolean receiverRegistered = false;
+              private final Handler mainHandler = new Handler(Looper.getMainLooper());
+              private final Runnable resumeRunnable = this::performWebViewResume;
+
+              private final BroadcastReceiver controlReceiver = new BroadcastReceiver() {
+                  @Override
+                  public void onReceive(Context context, Intent intent) {
+                      if (intent == null) return;
+                      String cmd = intent.getStringExtra(PlaybackKeepAliveService.EXTRA_COMMAND);
+                      if ("play".equals(cmd)
+                          || "pause".equals(cmd)
+                          || "toggle".equals(cmd)
+                          || "next".equals(cmd)
+                          || "prev".equals(cmd)) {
+                          dispatchJsControl(cmd);
+                      }
+                  }
+              };
+
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  setupWebViewBridge();
+                  registerControlReceiver();
+                  requestNotificationPermissionIfNeeded();
+                  updatePipParams();
+              }
+
+              private void setupWebViewBridge() {
+                  if (getBridge() == null) return;
+                  WebView wv = getBridge().getWebView();
+                  if (wv == null) return;
+                  wv.getSettings().setMediaPlaybackRequiresUserGesture(false);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+                  }
+                  wv.addJavascriptInterface(new NoctuneBridge(), "NoctuneNative");
+              }
+
+              private void registerControlReceiver() {
+                  if (receiverRegistered) return;
+                  IntentFilter filter = new IntentFilter(PlaybackKeepAliveService.ACTION_CONTROL);
+                  ContextCompat.registerReceiver(
+                      this,
+                      controlReceiver,
+                      filter,
+                      ContextCompat.RECEIVER_NOT_EXPORTED
+                  );
+                  receiverRegistered = true;
+              }
+
+              private void requestNotificationPermissionIfNeeded() {
+                  if (Build.VERSION.SDK_INT >= 33) {
+                      if (
+                          ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                              != PackageManager.PERMISSION_GRANTED
+                      ) {
+                          ActivityCompat.requestPermissions(
+                              this,
+                              new String[] {Manifest.permission.POST_NOTIFICATIONS},
+                              REQ_NOTIFICATIONS
+                          );
+                      }
+                  }
+              }
+
+              private void dispatchJsControl(final String command) {
+                  runOnUiThread(() -> {
+                      if (getBridge() == null || getBridge().getWebView() == null) return;
+                      String safeCmd = "toggle";
+                      if ("play".equals(command)
+                          || "pause".equals(command)
+                          || "next".equals(command)
+                          || "prev".equals(command)) {
+                          safeCmd = command;
+                      }
+                      String js =
+                          "window.dispatchEvent(new CustomEvent('noctune-native-control',{detail:'"
+                              + safeCmd
+                              + "'}));";
+                      getBridge().getWebView().evaluateJavascript(js, null);
+                  });
+              }
+
+              private void startKeepAliveService(String title, String artist) {
+                  try {
+                      Intent serviceIntent = new Intent(this, PlaybackKeepAliveService.class);
+                      serviceIntent.setAction(PlaybackKeepAliveService.ACTION_START);
+                      serviceIntent.putExtra(
+                          PlaybackKeepAliveService.EXTRA_TITLE,
+                          title != null ? title : "Noctune"
+                      );
+                      serviceIntent.putExtra(
+                          PlaybackKeepAliveService.EXTRA_ARTIST,
+                          artist != null ? artist : "Playing in background"
+                      );
+                      ContextCompat.startForegroundService(this, serviceIntent);
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private void stopKeepAliveService() {
+                  try {
+                      Intent serviceIntent = new Intent(this, PlaybackKeepAliveService.class);
+                      stopService(serviceIntent);
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private void performWebViewResume() {
+                  if (!isPlaybackActive || getBridge() == null) return;
+                  WebView wv = getBridge().getWebView();
+                  if (wv == null) return;
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+                      }
+                      wv.onResume();
+                      wv.resumeTimers();
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private void keepWebViewAlive() {
+                  performWebViewResume();
+                  mainHandler.removeCallbacks(resumeRunnable);
+                  mainHandler.postDelayed(resumeRunnable, 120L);
+                  mainHandler.postDelayed(resumeRunnable, 400L);
+              }
+
+              private String readInstalledVersionName() {
+                  try {
+                      PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+                      if (info != null && info.versionName != null && !info.versionName.trim().isEmpty()) {
+                          return info.versionName.trim();
+                      }
+                  } catch (Exception ignored) {
+                  }
+                  return "dev";
+              }
+
+              private boolean checkBatteryUnrestricted() {
+                  try {
+                      PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                      return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+                  } catch (Exception ignored) {
+                      return false;
+                  }
+              }
+
+              private boolean checkNotificationsEnabled() {
+                  try {
+                      return NotificationManagerCompat.from(this).areNotificationsEnabled();
+                  } catch (Exception ignored) {
+                      return false;
+                  }
+              }
+
+              private void openAppDetailsFallback() {
+                  try {
+                      Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                      fallback.setData(Uri.parse("package:" + getPackageName()));
+                      fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                      startActivity(fallback);
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private void openNotificationSettingsScreen() {
+                  try {
+                      Intent intent;
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                          intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                      } else {
+                          intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                          intent.setData(Uri.parse("package:" + getPackageName()));
+                      }
+                      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                      startActivity(intent);
+                  } catch (Exception ignored) {
+                      openAppDetailsFallback();
+                  }
+              }
+
+              private void requestIgnoreBatteryOptimizationsScreen() {
+                  try {
+                      if (!checkBatteryUnrestricted()) {
+                          Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                          intent.setData(Uri.parse("package:" + getPackageName()));
+                          intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                          startActivity(intent);
+                          return;
+                      }
+                  } catch (Exception ignored) {
+                  }
+                  try {
+                      Intent listIntent = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                      listIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                      startActivity(listIntent);
+                  } catch (Exception ignored) {
+                      openAppDetailsFallback();
+                  }
+              }
+
+              private boolean supportsPip() {
+                  return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                      && getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE);
+              }
+
+              private PendingIntent makePipActionIntent(String command, int requestCode) {
+                  Intent intent = new Intent(PlaybackKeepAliveService.ACTION_CONTROL);
+                  intent.setPackage(getPackageName());
+                  intent.putExtra(PlaybackKeepAliveService.EXTRA_COMMAND, command);
+                  return PendingIntent.getBroadcast(
+                      this,
+                      requestCode,
+                      intent,
+                      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                  );
+              }
+
+              private PictureInPictureParams buildPipParams() {
+                  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null;
+                  List<RemoteAction> actions = new ArrayList<>();
+                  actions.add(new RemoteAction(
+                      Icon.createWithResource(this, android.R.drawable.ic_media_previous),
+                      "Previous",
+                      "Previous track",
+                      makePipActionIntent("prev", 101)
+                  ));
+                  if (isPlaybackActive) {
+                      actions.add(new RemoteAction(
+                          Icon.createWithResource(this, android.R.drawable.ic_media_pause),
+                          "Pause",
+                          "Pause playback",
+                          makePipActionIntent("toggle", 102)
+                      ));
+                  } else {
+                      actions.add(new RemoteAction(
+                          Icon.createWithResource(this, android.R.drawable.ic_media_play),
+                          "Play",
+                          "Resume playback",
+                          makePipActionIntent("toggle", 102)
+                      ));
+                  }
+                  actions.add(new RemoteAction(
+                      Icon.createWithResource(this, android.R.drawable.ic_media_next),
+                      "Next",
+                      "Next track",
+                      makePipActionIntent("next", 103)
+                  ));
+
+                  PictureInPictureParams.Builder builder = new PictureInPictureParams.Builder()
+                      .setAspectRatio(new Rational(16, 9))
+                      .setActions(actions);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                      builder.setAutoEnterEnabled(isPlaybackActive);
+                      builder.setSeamlessResizeEnabled(true);
+                  }
+                  return builder.build();
+              }
+
+              private void updatePipParams() {
+                  if (!supportsPip() || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+                  try {
+                      PictureInPictureParams params = buildPipParams();
+                      if (params != null) {
+                          setPictureInPictureParams(params);
+                      }
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private void enterPipModeNow() {
+                  if (!supportsPip() || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+                  try {
+                      PictureInPictureParams params = buildPipParams();
+                      if (params != null) {
+                          enterPictureInPictureMode(params);
+                      }
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private void dispatchJsPipChanged(final boolean inPip) {
+                  runOnUiThread(() -> {
+                      if (getBridge() == null || getBridge().getWebView() == null) return;
+                      String js =
+                          "window.dispatchEvent(new CustomEvent('noctune-pip-changed',{detail:"
+                              + (inPip ? "true" : "false")
+                              + "}));";
+                      getBridge().getWebView().evaluateJavascript(js, null);
+                  });
+              }
+
+              @Override
+              public void onUserLeaveHint() {
+                  super.onUserLeaveHint();
+                  if (isPlaybackActive
+                      && supportsPip()
+                      && !isInPipMode
+                      && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                      enterPipModeNow();
+                  }
+              }
+
+              @Override
+              public void onPictureInPictureModeChanged(
+                  boolean isInPictureInPictureMode,
+                  Configuration newConfig
+              ) {
+                  super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+                  isInPipMode = isInPictureInPictureMode;
+                  if (isInPictureInPictureMode) {
+                      try {
+                          WindowManager.LayoutParams lp = getWindow().getAttributes();
+                          lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+                          getWindow().setAttributes(lp);
+                      } catch (Exception ignored) {
+                      }
+                  }
+                  dispatchJsPipChanged(isInPictureInPictureMode);
+                  if (isPlaybackActive) {
+                      keepWebViewAlive();
+                  }
+                  if (!isInPictureInPictureMode) {
+                      updatePipParams();
+                  }
+              }
+
+              @Override
+              public void onResume() {
+                  super.onResume();
+                  mainHandler.removeCallbacks(resumeRunnable);
+                  updatePipParams();
+              }
+
+              @Override
+              public void onPause() {
+                  super.onPause();
+                  if (isPlaybackActive) {
+                      keepWebViewAlive();
+                  }
+              }
+
+              @Override
+              public void onStop() {
+                  super.onStop();
+                  if (isPlaybackActive) {
+                      keepWebViewAlive();
+                  }
+              }
+
+              @Override
+              public void onDestroy() {
+                  mainHandler.removeCallbacksAndMessages(null);
+                  isInPipMode = false;
+                  if (receiverRegistered) {
+                      try {
+                          unregisterReceiver(controlReceiver);
+                      } catch (Exception ignored) {
+                      }
+                      receiverRegistered = false;
+                  }
+                  if (isFinishing()) {
+                      isPlaybackActive = false;
+                      stopKeepAliveService();
+                  }
+                  try {
+                      WindowManager.LayoutParams lp = getWindow().getAttributes();
+                      lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+                      getWindow().setAttributes(lp);
+                  } catch (Exception ignored) {
+                  }
+                  super.onDestroy();
+              }
+
+              private final class NoctuneBridge {
+                  @JavascriptInterface
+                  public void setPlaybackState(final boolean playing, final String title, final String artist) {
+                      isPlaybackActive = playing;
+                      runOnUiThread(() -> {
+                          updatePipParams();
+                          if (playing) {
+                              startKeepAliveService(title, artist);
+                          } else {
+                              mainHandler.removeCallbacks(resumeRunnable);
+                              stopKeepAliveService();
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public boolean isPipSupported() {
+                      return supportsPip();
+                  }
+
+                  @JavascriptInterface
+                  public void enterPictureInPicture() {
+                      runOnUiThread(MainActivity.this::enterPipModeNow);
+                  }
+
+                  @JavascriptInterface
+                  public void setKeepScreenOn(final boolean keepOn) {
+                      runOnUiThread(() -> {
+                          if (keepOn) {
+                              getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                          } else {
+                              getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void setScreenBrightness(final float brightness) {
+                      runOnUiThread(() -> {
+                          try {
+                              WindowManager.LayoutParams lp = getWindow().getAttributes();
+                              lp.screenBrightness = brightness < 0f
+                                  ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                                  : Math.max(0.01f, Math.min(1.0f, brightness));
+                              getWindow().setAttributes(lp);
+                          } catch (Exception ignored) {
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public boolean areNotificationsEnabled() {
+                      return checkNotificationsEnabled();
+                  }
+
+                  @JavascriptInterface
+                  public boolean isBatteryUnrestricted() {
+                      return checkBatteryUnrestricted();
+                  }
+
+                  @JavascriptInterface
+                  public String getAppVersion() {
+                      return readInstalledVersionName();
+                  }
+
+                  @JavascriptInterface
+                  public void openNotificationSettings() {
+                      runOnUiThread(MainActivity.this::openNotificationSettingsScreen);
+                  }
+
+                  @JavascriptInterface
+                  public void requestUnrestrictedBattery() {
+                      runOnUiThread(MainActivity.this::requestIgnoreBatteryOptimizationsScreen);
+                  }
+              }
+          }
+          EOF
+
           ls -la android/app/src/main/java/com/noctune/player/
           cat android/app/src/main/res/layout/capacitor_bridge_layout_main.xml
 
@@ -167,13 +1114,33 @@ jobs:
               xml = xml.replace("</application>", serviceXml + "    </application>");
               console.log("Registered PlaybackKeepAliveService (mediaPlayback).");
             }
+            if (!xml.includes("supportsPictureInPicture")) {
+              const before = xml;
+              xml = xml.replace(
+                /(<activity\b[^>]*android:name="[^"]*MainActivity"[^>]*)(>)/,
+                "$1\n            android:supportsPictureInPicture=\"true\"$2"
+              );
+              if (xml === before) {
+                throw new Error("Could not find MainActivity tag in AndroidManifest.xml");
+              }
+              console.log("Enabled android:supportsPictureInPicture=true on MainActivity.");
+            }
+            if (!xml.includes("resizeableActivity")) {
+              xml = xml.replace(
+                /(<activity\b[^>]*android:name="[^"]*MainActivity"[^>]*)(>)/,
+                "$1\n            android:resizeableActivity=\"true\"$2"
+              );
+              console.log("Enabled android:resizeableActivity=true on MainActivity.");
+            }
             fs.writeFileSync(path, xml, "utf8");
             const required = [
               "PlaybackKeepAliveService",
               "FOREGROUND_SERVICE_MEDIA_PLAYBACK",
               "POST_NOTIFICATIONS",
               "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
-              "WAKE_LOCK"
+              "WAKE_LOCK",
+              "supportsPictureInPicture",
+              "resizeableActivity"
             ];
             for (const key of required) {
               if (!xml.includes(key)) {

@@ -2,7 +2,7 @@ import type {Track} from '../types/music';
 
 export interface SearchHistoryItem {
   query: string;
-  source: 'youtube' | 'catalog';
+  source: 'youtube';
   timestamp: number;
 }
 
@@ -45,8 +45,7 @@ export function loadSearchHistory(): SearchHistoryItem[] {
         Boolean(item) &&
         typeof item === 'object' &&
         typeof (item as SearchHistoryItem).query === 'string' &&
-        ((item as SearchHistoryItem).source === 'youtube' ||
-          (item as SearchHistoryItem).source === 'catalog')
+        (item as SearchHistoryItem).source === 'youtube'
     )
     .slice(0, MAX_HISTORY_ITEMS);
 }
@@ -54,7 +53,7 @@ export function loadSearchHistory(): SearchHistoryItem[] {
 export function saveSearchQuery(
   existing: SearchHistoryItem[],
   query: string,
-  source: 'youtube' | 'catalog'
+  source: 'youtube'
 ): SearchHistoryItem[] {
   const trimmed = query.trim();
   if (trimmed.length < 2) return existing;
@@ -72,7 +71,7 @@ export function saveSearchQuery(
 export function removeSearchQuery(
   existing: SearchHistoryItem[],
   query: string,
-  source: 'youtube' | 'catalog'
+  source: 'youtube'
 ): SearchHistoryItem[] {
   const normalized = query.trim().toLowerCase();
   const next = existing.filter(
@@ -96,7 +95,8 @@ export function loadRecentTracks(): Track[] {
         Boolean(t) &&
         typeof t === 'object' &&
         typeof (t as Track).id === 'string' &&
-        typeof (t as Track).title === 'string'
+        typeof (t as Track).title === 'string' &&
+        (t as Track).source === 'youtube'
     )
     .slice(0, MAX_RECENT_TRACKS);
 }

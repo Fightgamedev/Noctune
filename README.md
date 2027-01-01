@@ -10,19 +10,19 @@ Noctune is a Midnight OLED music player, recorder, and offline audio library bui
 
 ## Features
 
-- **Easy-to-Read Low-Vision Design** — High-contrast typography, larger touch targets, balanced Quick Picks grid, and a one-tap **Large Text** toggle that scales text, contrast, borders, sliders, and focus outlines across the whole app.
+- **Easy-to-Read Low-Vision Design** — High-contrast typography, larger touch targets, and a balanced Quick Picks grid.
 - **Remembered Searches & History** — Saves your recent searches, recently played searched songs, and last YouTube search results across reloads for one-tap replay.
+- **Floating Mini-Window (Picture-in-Picture)** — Automatically shrinks Noctune into a floating Android mini-window with Previous, Play/Pause, and Next buttons when you switch to another app so YouTube keeps playing while you read.
 - **Offline Library & Playlists** — Import local audio files, organize custom playlists, drag-and-drop (or Move Up/Down) track reordering, and Play Next queue controls.
 - **Audio Effects & Playback** — 5-band equalizer with presets (`Flat`, `Bass Boost`, `Vocal`, `Night`, `Rock`, `Electronic`), bass boost, playback speed (`0.5x–2.0x`) with pitch preservation, and a gentle fade-out sleep timer.
 - **Recording & Waveform Trimmer** — Record audio directly in the browser (including PipeWire/PulseAudio monitor input support for Firefox on Linux Mint), review and trim clips visually before saving, and edit track titles, artists, albums, genres, and cover art.
-- **Open Catalog & Search** — Proxy endpoints for Open Catalog (Audius) trending/search/streaming/downloads and YouTube search/oEmbed metadata.
 - **Phone ↔ PC Transfer** — Ephemeral 6-digit in-memory relay for sending tracks between devices (15-minute expiry, zero disk storage).
-- **OLED Pocket Mode & Lock-Screen Controls** — Media Session integration and low-power pocket overlay.
+- **OLED Pocket Mode & Touch-Lock** — Pure-black touch-locked screen with minimum hardware backlight dimming for pocket listening.
 
 ## Connecting the APK to Your Backend Server (Optional)
 
-- **Offline mode (default):** Out of the box, the APK bundles the built web app (`dist/`). Imported songs, recordings, saved history, Large Text mode, EQ, waveform trimming, playlists, and cover art editing work fully offline on your phone.
-- **Online features (Open Catalog, YouTube search, Phone ↔ PC Transfer):** These call the Express backend (`/api/*` routes in `server.ts`). Deploy the server somewhere over HTTPS, add a GitHub repository variable named **`NOCTUNE_SERVER_URL`** (*Settings → Secrets and variables → Actions → Variables*) with that URL, and re-run **Build Android APK** to refresh the direct-download link above.
+- **Built-in standalone mode (default):** Out of the box, the APK bundles the built web app (`dist/`). YouTube search, Picture-in-Picture multitasking, imported songs, recordings, saved history, EQ, waveform trimming, playlists, and cover art editing work directly without a separate server.
+- **Phone ↔ PC Transfer:** Uses the Express backend (`/api/*` routes in `server.ts`). Deploy the server somewhere over HTTPS, add a GitHub repository variable named **`NOCTUNE_SERVER_URL`** (*Settings → Secrets and variables → Actions → Variables*) with that URL, and re-run **Build Android APK** to refresh the direct-download link above.
 
 ## Install on Android
 

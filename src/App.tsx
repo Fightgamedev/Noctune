@@ -9,6 +9,7 @@ import {
   Mic,
   Moon,
   Pause,
+  PictureInPicture2,
   Play,
   Search,
   SkipForward,
@@ -69,8 +70,6 @@ import {
 import {
   BackendUnavailableError,
   buildApiUrl,
-  fetchAudiusAudioDirect,
-  fetchAudiusDirect,
   fetchYouTubeOEmbedDirect,
   getSavedServerUrl,
   hasNativeYouTubeSearch,
@@ -80,7 +79,10 @@ import {
   setSavedServerUrl,
 } from './lib/api';
 import {
+  enterNativePip,
+  isNativePipSupported,
   subscribeNativeMediaControls,
+  subscribeNativePipMode,
   syncNativeKeepScreenOn,
   syncNativePlaybackState,
 } from './lib/nativeAudio';
@@ -123,7 +125,6 @@ export default function App() {
   const handleTrackEndedRef = useRef<() => void>(() => {});
 
   const [view, setView] = useState<AppView>('listen');
-  const [sourceTab, setSourceTab] = useState<'youtube' | 'catalog'>('youtube');
 
   // YouTube audio search state (restores last search so songs aren't forgotten on reload)
   const [initialYtSearch] = useState(() => loadLastYouTubeSearch());
@@ -137,15 +138,6 @@ export default function App() {
   // Remembered searches & recently played songs
   const [searchHistory, setSearchHistory] = useState<SearchHistoryItem[]>(() => loadSearchHistory());
   const [recentTracks, setRecentTracks] = useState<Track[]>(() => loadRecentTracks());
-
-  // Open catalog state
-  const [catalogGenre, setCatalogGenre] = useState<string>('All');
-  const [catalogQuery, setCatalogQuery] = useState<string>('');
-  const [catalogTracks, setCatalogTracks] = useState<Track[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState<boolean>(false);
-  const [catalogError, setCatalogError] = useState<string | null>(null);
-  const [catalogReloadKey, setCatalogReloadKey] = useState<number>(0);
-  const [downloadableOnly, setDownloadableOnly] = useState<boolean>(false);
 
   // On-device library & playlists
   const [savedTracks, setSavedTracks] = useState<Track[]>([]);
@@ -166,10 +158,11 @@ export default function App() {
   const [repeat, setRepeat] = useState<RepeatMode>('off');
 
   // UI overlays & action states
-  const [downloadingIds, setDownloadingIds] = useState<Set<string>>(new Set());
   const [importing, setImporting] = useState<boolean>(false);
   const [mobilePlayerOpen, setMobilePlayerOpen] = useState<boolean>(false);
   const [pocketModeOpen, setPocketModeOpen] = useState<boolean>(false);
+  const [isInPip, setIsInPip] = useState<boolean>(false);
+  const [pipSupported] = useState<boolean>(() => isNativePipSupported());
   const [pickerTrack, setPickerTrack] = useState<Track | null>(null);
   const [editingTrack, setEditingTrack] = useState<Track | null>(null);
   const [trimTarget, setTrimTarget] = useState<TrimModalTarget | null>(null);
@@ -199,13 +192,6 @@ export default function App() {
       return window.localStorage.getItem('nocturne_review_before_save') !== 'false';
     } catch {
       return true;
-    }
-  });
-  const [autoSaveCatalogOnEnd, setAutoSaveCatalogOnEnd] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('nocturne_auto_save_catalog') === 'true';
-    } catch {
-      return false;
     }
   });
   const [autoRecordOnPlay, setAutoRecordOnPlay] = useState<boolean>(() => {
@@ -249,24 +235,15 @@ export default function App() {
         getAllPlaylists(),
         getStorageEstimate(),
       ]);
-      setSavedTracks(tracks);
+      const supportedTracks = tracks.filter(
+        (t) => t.source === 'local' || t.source === 'youtube'
+      );
+      setSavedTracks(supportedTracks);
       setPlaylists(pls);
       setStorageInfo(est);
     } catch {
       // Ignore if IndexedDB blocked
     }
-  }, []);
-
-  const handleToggleAutoSaveCatalog = useCallback(() => {
-    setAutoSaveCatalogOnEnd((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem('nocturne_auto_save_catalog', String(next));
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
   }, []);
 
   const handleToggleAutoRecordOnPlay = useCallback(() => {
@@ -449,7 +426,7 @@ export default function App() {
   const offlineTrackByTitle = useMemo(() => {
     const map = new Map<string, Track>();
     for (const t of savedTracks) {
-      if (t.isOfflineCached && (t.source === 'local' || t.source === 'audius')) {
+      if (t.isOfflineCached && t.source === 'local') {
         const key = t.title.trim().toLowerCase();
         if (key && !map.has(key)) map.set(key, t);
       }
@@ -475,7 +452,6 @@ export default function App() {
     setActiveArtSrc(captureStudioTrack.artworkUrl);
     setQueue([captureStudioTrack]);
     setView('listen');
-    setSourceTab('youtube');
   }, [captureStudioTrack]);
 
   useEffect(() => {
@@ -485,88 +461,14 @@ export default function App() {
     };
   }, []);
 
-  // Load Open Catalog tracks lazily when user visits Open Catalog
-  useEffect(() => {
-    if (!isOnline || sourceTab !== 'catalog') return;
-
-    let cancelled = false;
-    const trimmed = catalogQuery.trim();
-    const delay = trimmed ? 320 : 0;
-
-    setCatalogLoading(true);
-    setCatalogError(null);
-
-    const timer = window.setTimeout(async () => {
-      try {
-        let tracks: Track[] = [];
-        const useDirect = isStandaloneNativeApp() && !getSavedServerUrl();
-        if (useDirect) {
-          tracks = await fetchAudiusDirect({query: trimmed, genre: catalogGenre, limit: 50});
-        } else {
-          try {
-            const endpoint = buildApiUrl(
-              trimmed
-                ? `/api/audius/search?query=${encodeURIComponent(trimmed)}&limit=50`
-                : `/api/audius/trending?genre=${encodeURIComponent(catalogGenre)}&time=week&limit=50`
-            );
-            const {res, data} = await safeFetchJson<{tracks?: Track[]; error?: string}>(endpoint);
-            if (!res.ok) throw new Error(data.error || 'Could not load open catalog.');
-            tracks = Array.isArray(data.tracks) ? data.tracks : [];
-          } catch (innerErr) {
-            if (innerErr instanceof BackendUnavailableError) {
-              tracks = await fetchAudiusDirect({query: trimmed, genre: catalogGenre, limit: 50});
-            } else {
-              throw innerErr;
-            }
-          }
-        }
-        if (!cancelled) {
-          setCatalogTracks(tracks);
-          setCatalogError(null);
-          if (trimmed.length >= 2) {
-            setSearchHistory((prev) => saveSearchQuery(prev, trimmed, 'catalog'));
-          }
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setCatalogError(err instanceof Error ? err.message : 'Unable to reach catalog.');
-        }
-      } finally {
-        if (!cancelled) setCatalogLoading(false);
-      }
-    }, delay);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [isOnline, sourceTab, catalogQuery, catalogGenre, catalogReloadKey]);
-
-  const savedTracksMap = useMemo(() => {
-    const map = new Map<string, Track>();
-    for (const t of savedTracks) map.set(t.id, t);
-    return map;
-  }, [savedTracks]);
-
   const savedIds = useMemo(() => new Set(savedTracks.map((t) => t.id)), [savedTracks]);
-
-  const mergedCatalogTracks = useMemo(() => {
-    return catalogTracks.map((track) => {
-      const saved = savedTracksMap.get(track.id);
-      if (saved && saved.isOfflineCached) {
-        return {...track, isOfflineCached: true, fileSizeBytes: saved.fileSizeBytes};
-      }
-      return track;
-    });
-  }, [catalogTracks, savedTracksMap]);
 
   const allTracksMap = useMemo(() => {
     const map = new Map<string, Track>();
-    for (const t of mergedCatalogTracks) map.set(t.id, t);
     for (const t of ytResults) map.set(t.id, t);
     for (const t of savedTracks) map.set(t.id, t);
     return map;
-  }, [mergedCatalogTracks, ytResults, savedTracks]);
+  }, [ytResults, savedTracks]);
 
   const ytPlayer = useYouTubeAudioPlayer({
     volume,
@@ -636,16 +538,6 @@ export default function App() {
       setDuration(track.duration || 0);
 
       let srcToPlay = track.streamUrl || '';
-      if (
-        track.source === 'audius' &&
-        track.audiusId &&
-        srcToPlay.startsWith('/api/audius/stream/')
-      ) {
-        srcToPlay =
-          isStandaloneNativeApp() && !getSavedServerUrl()
-            ? `https://api.audius.co/v1/tracks/${encodeURIComponent(track.audiusId)}/stream?app_name=NoctuneMusicPlayer`
-            : buildApiUrl(srcToPlay);
-      }
       try {
         const cachedBlob = await getAudioBlob(track.id);
         if (cachedBlob) {
@@ -751,16 +643,6 @@ export default function App() {
     [handleExportFile, handleRecordAndPlay, offlineTrackByTitle, pushToast]
   );
 
-  const handleSearchOpenCatalogFromYT = useCallback((track: Track) => {
-    const cleaned = track.title
-      .replace(/\(official[^)]*\)|\[official[^\]]*\]|\(lyrics?\)|\[lyrics?\]|\(audio\)|\[audio\]|\(mv\)|\[mv\]/gi, '')
-      .replace(/\s+/g, ' ')
-      .trim();
-    setSourceTab('catalog');
-    setCatalogQuery(cleaned || track.artist || track.title);
-    setView('listen');
-  }, []);
-
   const handleCopyDesktopLink = useCallback(
     async (track: Track) => {
       const url = buildDesktopCaptureUrl(track);
@@ -839,7 +721,7 @@ export default function App() {
         autoRecordOnPlayRef.current &&
         (recorderRef.current.tabCaptureSupported ||
           (recorderRef.current.isFirefoxDesktop && recorderRef.current.selectedInputIsLoopback)) &&
-        (track.source === 'youtube' || track.source === 'audius')
+        track.source === 'youtube'
       ) {
         const autoMode: RecordingMode = recorderRef.current.tabCaptureSupported ? 'tab' : 'mic';
         void handleRecordAndPlay(track, list.length > 0 ? list : [track], true, autoMode);
@@ -924,7 +806,7 @@ export default function App() {
         autoRecordOnPlayRef.current &&
         (recorderRef.current.tabCaptureSupported ||
           (recorderRef.current.isFirefoxDesktop && recorderRef.current.selectedInputIsLoopback)) &&
-        (target.source === 'youtube' || target.source === 'audius')
+        target.source === 'youtube'
       ) {
         const autoMode: RecordingMode = recorderRef.current.tabCaptureSupported ? 'tab' : 'mic';
         void handleRecordAndPlay(target, undefined, true, autoMode);
@@ -974,8 +856,6 @@ export default function App() {
     switchToTrack(queue[prevIdx]);
   }, [activeTrack, handleSeek, queue, switchToTrack, ytPlayer]);
 
-  const handleTrackEndedRefForDownload = useRef<(track: Track) => void>(() => {});
-
   const handlePauseForSleep = useCallback(() => {
     if (activeTrackRef.current?.source === 'youtube') ytPlayer.pause();
     else audioRef.current?.pause();
@@ -997,17 +877,6 @@ export default function App() {
   });
 
   const handleTrackEnded = useCallback(() => {
-    // End-of-track sleep timer stops cleanly after optional auto-save
-    if (
-      autoSaveCatalogOnEnd &&
-      activeTrack &&
-      activeTrack.source === 'audius' &&
-      activeTrack.isDownloadable &&
-      !activeTrack.isOfflineCached
-    ) {
-      handleTrackEndedRefForDownload.current(activeTrack);
-    }
-
     if (audioEffects.consumeEndOfTrackSleep()) {
       if (recorderRef.current.isRecording) recorderRef.current.stop();
       setIsPlaying(false);
@@ -1033,7 +902,7 @@ export default function App() {
       recorderRef.current.stop();
     }
     handleNext();
-  }, [activeTrack, audioEffects, autoSaveCatalogOnEnd, handleNext, pushToast, queue.length, repeat, ytPlayer]);
+  }, [activeTrack, audioEffects, handleNext, pushToast, queue.length, repeat, ytPlayer]);
 
   handleTrackEndedRef.current = handleTrackEnded;
 
@@ -1080,6 +949,17 @@ export default function App() {
       syncNativeKeepScreenOn(false);
     };
   }, [pocketModeOpen]);
+
+  // Listen for Android Picture-in-Picture mode transitions (multitasking with Reddit/other apps)
+  useEffect(() => {
+    return subscribeNativePipMode((pipActive) => {
+      setIsInPip(pipActive);
+      if (pipActive) {
+        setPocketModeOpen(false);
+        setMobilePlayerOpen(false);
+      }
+    });
+  }, []);
 
   // Wire persistent Android MediaSession & notification Play/Pause/Prev/Next controls
   useEffect(() => {
@@ -1142,7 +1022,7 @@ export default function App() {
           const {res, data} = await safeFetchJson<{tracks?: Track[]; error?: string}>(
             buildApiUrl(`/api/youtube/search?query=${encodeURIComponent(trimmed)}&limit=20`),
             undefined,
-            'YouTube keyword search needs a Noctune server URL in this browser. Tap below to browse free Open Catalog music, paste a direct YouTube link, or add your server URL.'
+            'YouTube keyword search needs a Noctune server URL in this browser. Paste a direct YouTube link or add your server URL below.'
           );
           if (!res.ok) throw new Error(data.error || 'Could not search YouTube.');
           results = Array.isArray(data.tracks) ? data.tracks : [];
@@ -1255,73 +1135,6 @@ export default function App() {
     },
     [pushToast, refreshLocalLibrary, savedIds]
   );
-
-  const handleDownloadTrack = useCallback(
-    async (track: Track) => {
-      if (track.source !== 'audius' || !track.audiusId || track.isOfflineCached) return;
-      if (!track.isDownloadable) {
-        pushToast('Artist disabled direct downloads for this track.', 'error');
-        return;
-      }
-      setDownloadingIds((prev) => new Set(prev).add(track.id));
-      try {
-        let res: Response;
-        if (isStandaloneNativeApp() && !getSavedServerUrl()) {
-          res = await fetchAudiusAudioDirect(track.audiusId);
-        } else {
-          res = await fetch(
-            buildApiUrl(`/api/audius/download/${encodeURIComponent(track.audiusId)}`)
-          );
-          if (!res.ok && (res.headers.get('content-type') || '').includes('text/html')) {
-            res = await fetchAudiusAudioDirect(track.audiusId);
-          } else if (!res.ok) {
-            const data = (await res.json().catch(() => ({}))) as {error?: string};
-            throw new Error(data.error || 'Could not save track offline.');
-          }
-        }
-        const audioBlob = await res.blob();
-        let artBlob: Blob | null = null;
-        if (track.artworkUrl) {
-          try {
-            const artRes = await fetch(track.artworkUrl);
-            if (artRes.ok) artBlob = await artRes.blob();
-          } catch {
-            artBlob = null;
-          }
-        }
-        const saved = await saveOfflineTrack(track, audioBlob, artBlob);
-        if (activeTrack?.id === saved.id) setActiveTrack(saved);
-        await refreshLocalLibrary();
-        if (autoDownloadOnSaveRef.current) {
-          const filename = buildSafeAudioFilename(
-            saved.title,
-            saved.artist,
-            audioBlob.type || saved.mimeType || 'audio/mpeg'
-          );
-          triggerBlobDownload(audioBlob, filename);
-          pushToast(`Saved to player & downloaded "${filename}".`, 'success');
-        } else {
-          pushToast(
-            `Saved "${track.title}" (${formatBytes(audioBlob.size)}) — tap the green arrow anytime to save the file.`,
-            'success'
-          );
-        }
-      } catch (err) {
-        pushToast(err instanceof Error ? err.message : 'Download failed.', 'error');
-      } finally {
-        setDownloadingIds((prev) => {
-          const next = new Set(prev);
-          next.delete(track.id);
-          return next;
-        });
-      }
-    },
-    [activeTrack?.id, pushToast, refreshLocalLibrary]
-  );
-
-  handleTrackEndedRefForDownload.current = (t: Track) => {
-    void handleDownloadTrack(t);
-  };
 
   const handleImportFiles = useCallback(
     async (fileList: FileList | File[]) => {
@@ -1626,12 +1439,42 @@ export default function App() {
         }}
       />
 
-      {/* Hidden audio-only YouTube player host — zero video visible, sized to avoid low-bitrate 144p fallback */}
+      {/* YouTube player host — stays mounted continuously! Hidden audio-only in app, promoted full-frame inside Android Picture-in-Picture so YouTube keeps playing while using Reddit/other apps */}
       <div
         ref={ytPlayer.containerRef}
-        aria-hidden="true"
-        className="pointer-events-none fixed bottom-0 right-0 -z-50 h-[270px] w-[480px] overflow-hidden opacity-[0.001]"
+        aria-hidden={!isInPip}
+        className={
+          isInPip && activeTrack?.source === 'youtube'
+            ? 'fixed inset-0 z-[120] h-screen w-screen bg-black opacity-100 [&_iframe]:h-full [&_iframe]:w-full'
+            : 'pointer-events-none fixed bottom-0 right-0 -z-50 h-[270px] w-[480px] overflow-hidden opacity-[0.001]'
+        }
       />
+
+      {/* Sleek compact overlay inside Android PiP when playing local/recorded audio */}
+      {isInPip && activeTrack?.source !== 'youtube' && (
+        <div
+          className="fixed inset-0 z-[120] flex items-center gap-3 bg-[#050507] p-3 text-[#FAFAFA]"
+          aria-label="Mini Player"
+        >
+          {activeTrack && (
+            <CoverArt
+              trackId={activeTrack.id}
+              src={activeTrack.artworkUrl}
+              alt={activeTrack.title}
+              preferOfflineBlob={activeTrack.isOfflineCached}
+              className="h-14 w-14 shrink-0 rounded-xl"
+            />
+          )}
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold text-white">
+              {activeTrack?.title || 'Noctune'}
+            </p>
+            <p className="truncate text-xs text-zinc-400">
+              {activeTrack?.artist || 'Playing audio'}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Clean 3-Zone Top Bar (sticky desktop, non-sticky mobile to keep mobile sticky <= 15%) */}
       <header className="z-20 border-b border-white/[0.06] bg-[#050507]/90 pt-safe backdrop-blur-md lg:sticky lg:top-0">
@@ -1673,6 +1516,18 @@ export default function App() {
 
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton />
+            {pipSupported && activeTrack && (
+              <button
+                type="button"
+                onClick={() => enterNativePip()}
+                aria-label="Open Mini Window"
+                title="Float Mini Window to read other apps while listening"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.09] whitespace-nowrap shrink-0"
+              >
+                <PictureInPicture2 className="h-3.5 w-3.5 text-zinc-200" />
+                <span className="hidden sm:inline">Mini</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setPocketModeOpen(true)}
@@ -1725,11 +1580,6 @@ export default function App() {
               onPlaySaved={(t) => handlePlayFromList(t, [t])}
               onCopyLink={(t) => void handleCopyDesktopLink(t)}
               onOpenRecordSetup={() => setView('record')}
-              onSearchCatalog={(t) => {
-                handleSearchOpenCatalogFromYT(t);
-                setCaptureStudioTrack(null);
-                clearDesktopCaptureParams();
-              }}
               onDismiss={() => {
                 setCaptureStudioTrack(null);
                 clearDesktopCaptureParams();
@@ -1739,18 +1589,11 @@ export default function App() {
 
           {view === 'listen' && (
             <ListenView
-              sourceTab={sourceTab}
-              onSourceTabChange={setSourceTab}
               searchHistory={searchHistory}
               recentTracks={recentTracks}
               onRunHistoryItem={(item) => {
-                setSourceTab(item.source);
-                if (item.source === 'youtube') {
-                  setYtQuery(item.query);
-                  void handleYouTubeSearch(item.query);
-                } else {
-                  setCatalogQuery(item.query);
-                }
+                setYtQuery(item.query);
+                void handleYouTubeSearch(item.query);
               }}
               onRemoveHistoryItem={(item) =>
                 setSearchHistory((prev) => removeSearchQuery(prev, item.query, item.source))
@@ -1787,19 +1630,6 @@ export default function App() {
               onSaveYouTubeTrack={handleToggleSaveYouTube}
               onDeleteSavedYouTube={(t) => void handleRemoveTrack(t)}
               savedIds={savedIds}
-              catalogTracks={mergedCatalogTracks}
-              catalogQuery={catalogQuery}
-              catalogGenre={catalogGenre}
-              catalogLoading={catalogLoading}
-              catalogError={catalogError}
-              onCatalogQueryChange={setCatalogQuery}
-              onCatalogGenreChange={setCatalogGenre}
-              onCatalogRetry={() => setCatalogReloadKey((k) => k + 1)}
-              onDownload={(t) => void handleDownloadTrack(t)}
-              onExportFile={(t) => void handleExportFile(t)}
-              downloadableOnly={downloadableOnly}
-              onToggleDownloadableOnly={() => setDownloadableOnly((v) => !v)}
-              downloadingIds={downloadingIds}
               isOnline={isOnline}
               activeTrackId={activeTrack?.id || null}
               isPlaying={isPlaying}
@@ -1830,11 +1660,6 @@ export default function App() {
               onRemoveTrack={(t) => void handleRemoveTrack(t)}
               onAddToPlaylist={setPickerTrack}
               onOpenTransfer={() => setTransferOpen(true)}
-              onBrowseFreeDownloads={() => {
-                setSourceTab('catalog');
-                setDownloadableOnly(true);
-                setView('listen');
-              }}
             />
           )}
 
@@ -1882,10 +1707,8 @@ export default function App() {
               reviewBeforeSave={reviewBeforeSave}
               autoRecordOnPlay={autoRecordOnPlay}
               autoDownloadOnSave={autoDownloadOnSave}
-              autoSaveCatalogOnEnd={autoSaveCatalogOnEnd}
               lastSavedRecording={lastSavedRecording}
               recordings={recordings}
-              downloadingIds={downloadingIds}
               onModeChange={recorder.setMode}
               onQualityChange={recorder.setQuality}
               onSelectDeviceId={recorder.setSelectedDeviceId}
@@ -1911,7 +1734,6 @@ export default function App() {
               onToggleReviewBeforeSave={handleToggleReviewBeforeSave}
               onToggleAutoRecordOnPlay={handleToggleAutoRecordOnPlay}
               onToggleAutoDownloadOnSave={handleToggleAutoDownloadOnSave}
-              onToggleAutoSaveCatalog={handleToggleAutoSaveCatalog}
               onPlayTrack={handlePlayFromList}
               onPlayNext={handlePlayNext}
               onExportFile={(t) => void handleExportFile(t)}
@@ -1937,7 +1759,6 @@ export default function App() {
           shuffle={shuffle}
           repeat={repeat}
           isSaved={activeTrack ? savedIds.has(activeTrack.id) : false}
-          isDownloading={activeTrack ? downloadingIds.has(activeTrack.id) : false}
           isRecording={recorder.isRecording}
           eqEnabled={audioEffects.eqEnabled}
           eqPreset={audioEffects.eqPreset}
@@ -1968,7 +1789,6 @@ export default function App() {
           onMuteToggle={() => setMuted((m) => !m)}
           onShuffleToggle={() => setShuffle((s) => !s)}
           onRepeatCycle={handleRepeatCycle}
-          onDownload={(t) => void handleDownloadTrack(t)}
           onExportFile={(t) => void handleExportFile(t)}
           onEditTrack={setEditingTrack}
           onSaveYouTube={(t) => void handleToggleSaveYouTube(t)}
@@ -2006,7 +1826,7 @@ export default function App() {
                 {activeTrack ? activeTrack.title : 'Nothing playing'}
               </p>
               <p className="truncate text-xs text-zinc-300">
-                {activeTrack ? activeTrack.artist : 'Search YouTube or Catalog'}
+                {activeTrack ? activeTrack.artist : 'Search YouTube audio'}
               </p>
             </div>
           </button>
@@ -2085,7 +1905,6 @@ export default function App() {
         shuffle={shuffle}
         repeat={repeat}
         isSaved={activeTrack ? savedIds.has(activeTrack.id) : false}
-        isDownloading={activeTrack ? downloadingIds.has(activeTrack.id) : false}
         isRecording={recorder.isRecording}
         eqEnabled={audioEffects.eqEnabled}
         eqPreset={audioEffects.eqPreset}
@@ -2117,7 +1936,6 @@ export default function App() {
         onMuteToggle={() => setMuted((m) => !m)}
         onShuffleToggle={() => setShuffle((s) => !s)}
         onRepeatCycle={handleRepeatCycle}
-        onDownload={(t) => void handleDownloadTrack(t)}
         onExportFile={(t) => void handleExportFile(t)}
         onEditTrack={setEditingTrack}
         onSaveYouTube={(t) => void handleToggleSaveYouTube(t)}
@@ -2188,7 +2006,7 @@ export default function App() {
       <TransferModal
         open={transferOpen}
         initialCode={transferInitialCode}
-        offlineTracks={savedTracks.filter((t) => t.isOfflineCached && (t.source === 'local' || t.source === 'audius'))}
+        offlineTracks={savedTracks.filter((t) => t.isOfflineCached && t.source === 'local')}
         onClose={() => setTransferOpen(false)}
         onReceiveTrack={handleReceiveTransferTrack}
         onToast={pushToast}
@@ -2201,7 +2019,6 @@ export default function App() {
         onClose={() => setYtDownloadTrack(null)}
         onSendToDesktop={(t) => void handleSendToDesktop(t)}
         onCopyDesktopLink={(t) => void handleCopyDesktopLink(t)}
-        onSearchOpenCatalog={handleSearchOpenCatalogFromYT}
         onRecordFromStart={(t) => void handleRecordAndPlay(t)}
         onImportAudioFile={() => quickImportInputRef.current?.click()}
         onToggleSaveYouTube={(t) => void handleToggleSaveYouTube(t)}

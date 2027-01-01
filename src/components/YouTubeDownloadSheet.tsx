@@ -4,7 +4,6 @@ import {
   CircleDot,
   Copy,
   Monitor,
-  Search,
   Share2,
   UploadCloud,
   X,
@@ -19,7 +18,6 @@ interface YouTubeDownloadSheetProps {
   onClose: () => void;
   onSendToDesktop: (track: Track) => void;
   onCopyDesktopLink: (track: Track) => void;
-  onSearchOpenCatalog: (track: Track) => void;
   onRecordFromStart: (track: Track) => void;
   onImportAudioFile: () => void;
   onToggleSaveYouTube: (track: Track) => void;
@@ -31,7 +29,6 @@ export function YouTubeDownloadSheet({
   onClose,
   onSendToDesktop,
   onCopyDesktopLink,
-  onSearchOpenCatalog,
   onRecordFromStart,
   onImportAudioFile,
   onToggleSaveYouTube,
@@ -129,23 +126,6 @@ export function YouTubeDownloadSheet({
               <Copy className="h-4 w-4" />
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              onSearchOpenCatalog(track);
-              onClose();
-            }}
-            className="flex min-h-[50px] w-full items-center gap-3 rounded-xl border border-white/[0.09] bg-white/[0.05] px-4 py-2.5 text-left text-zinc-100 transition-colors hover:bg-white/[0.1]"
-          >
-            <Search className="h-4 w-4 shrink-0 text-zinc-300" />
-            <div className="min-w-0">
-              <p className="text-xs font-semibold">Search Open Catalog for free download</p>
-              <p className="text-[11px] text-zinc-400">
-                Direct original-quality audio if available
-              </p>
-            </div>
-          </button>
 
           <button
             type="button"

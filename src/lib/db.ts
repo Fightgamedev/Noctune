@@ -186,7 +186,7 @@ export async function getStorageEstimate(): Promise<StorageEstimateInfo> {
   const [tracks, blobs] = await Promise.all([db.getAll('tracks'), db.getAll('audioBlobs')]);
 
   const totalBlobBytes = blobs.reduce((sum, b) => sum + (b.sizeBytes || 0), 0);
-  const cachedTrackCount = tracks.filter((t) => t.source === 'audius' && t.isOfflineCached).length;
+  const cachedTrackCount = tracks.filter((t) => t.source === 'local' && t.isOfflineCached).length;
   const localTrackCount = tracks.filter((t) => t.source === 'local').length;
 
   let usedBytes = totalBlobBytes;

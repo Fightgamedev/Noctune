@@ -3,12 +3,10 @@ import {
   ArrowUp,
   Bookmark,
   BookmarkCheck,
-  Check,
   ChevronDown,
   CircleDot,
   Download,
   ListMusic,
-  Loader2,
   Lock,
   Moon,
   Pause,
@@ -50,7 +48,6 @@ interface PlayerStageProps {
   shuffle: boolean;
   repeat: RepeatMode;
   isSaved: boolean;
-  isDownloading: boolean;
   isRecording: boolean;
   eqEnabled: boolean;
   eqPreset: EqPresetId;
@@ -79,7 +76,6 @@ interface PlayerStageProps {
   onMuteToggle: () => void;
   onShuffleToggle: () => void;
   onRepeatCycle: () => void;
-  onDownload: (track: Track) => void;
   onExportFile?: (track: Track) => void;
   onEditTrack?: (track: Track) => void;
   onSaveYouTube: (track: Track) => void;
@@ -111,7 +107,6 @@ export function PlayerStage({
   shuffle,
   repeat,
   isSaved,
-  isDownloading,
   isRecording,
   eqEnabled,
   eqPreset,
@@ -140,7 +135,6 @@ export function PlayerStage({
   onMuteToggle,
   onShuffleToggle,
   onRepeatCycle,
-  onDownload,
   onExportFile,
   onEditTrack,
   onSaveYouTube,
@@ -162,9 +156,7 @@ export function PlayerStage({
     ? 'Ready to play'
     : track.isOfflineCached
       ? 'Offline · Lock-screen ready'
-      : isNativeAudio
-        ? 'Ad-free stream · Lock-screen ready'
-        : 'Audio only · Use Pocket Mode screen off';
+      : 'Mini-window on app switch · Pocket Mode';
 
   const sleepCountdownLabel =
     sleepMode === 'track'
@@ -298,7 +290,7 @@ export function PlayerStage({
                   {track?.title || 'Nothing playing'}
                 </h2>
                 <p className="mt-0.5 truncate text-sm text-zinc-400">
-                  {track?.artist || 'Search YouTube or Open Catalog'}
+                  {track?.artist || 'Search YouTube or play local files'}
                 </p>
               </div>
 
@@ -333,36 +325,6 @@ export function PlayerStage({
                       <CircleDot className="h-4 w-4" />
                     )}
                   </button>
-
-                  {track.source === 'audius' && !track.isOfflineCached && (
-                    <button
-                      type="button"
-                      disabled={isDownloading || !track.isDownloadable}
-                      onClick={() => onDownload(track)}
-                      title={
-                        track.isDownloadable
-                          ? 'Save offline to Noctune player'
-                          : 'Downloads disabled by artist'
-                      }
-                      aria-label="Save track offline"
-                      className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.06] text-zinc-200 transition-colors hover:bg-white/[0.12] disabled:opacity-45"
-                    >
-                      {isDownloading ? (
-                        <Loader2 className="h-4 w-4 animate-spin text-rose-400" />
-                      ) : (
-                        <Download className="h-4 w-4" />
-                      )}
-                    </button>
-                  )}
-
-                  {track.source === 'audius' && track.isOfflineCached && !onExportFile && (
-                    <span
-                      title="Saved offline"
-                      className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.06] text-emerald-400"
-                    >
-                      <Check className="h-4 w-4" />
-                    </span>
-                  )}
 
                   {track.isOfflineCached && onExportFile && (
                     <button
@@ -546,7 +508,7 @@ export function PlayerStage({
             <div className="flex items-center justify-between gap-2">
               <div>
                 <p className="text-xs font-semibold text-zinc-100">5-Band Equalizer</p>
-                <p className="text-[11px] text-zinc-500">Applies to offline &amp; Open Catalog audio</p>
+                <p className="text-[11px] text-zinc-500">Applies to offline &amp; local audio</p>
               </div>
               <button
                 type="button"
