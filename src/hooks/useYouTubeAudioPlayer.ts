@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useRef} from 'react';
+import {logNativeDebugEvent} from '../lib/nativeAudio';
 
 interface YTPlayerInstance {
   loadVideoById: (options: {videoId: string; startSeconds?: number}) => void;
@@ -47,6 +48,22 @@ declare global {
   interface Window {
     YT?: YTNamespace;
     onYouTubeIframeAPIReady?: () => void;
+  }
+}
+
+const RESUME_RETRY_DELAYS_MS = [150, 400, 900, 1800, 3000];
+
+function applyIframeAttributes(container: HTMLDivElement | null): void {
+  try {
+    const iframe = container?.querySelector('iframe');
+    if (!iframe) return;
+    iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+    iframe.setAttribute(
+      'allow',
+      'autoplay; encrypted-media; picture-in-picture; fullscreen; clipboard-write; accelerometer; gyroscope'
+    );
+  } catch {
+    // Ignore attribute assignment failures
   }
 }
 
@@ -222,12 +239,7 @@ export function useYouTubeAudioPlayer({
           onReady: (event) => {
             readyRef.current = true;
             creatingRef.current = false;
-            try {
-              const iframe = containerRef.current?.querySelector('iframe');
-              iframe?.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-            } catch {
-              // Ignore
-            }
+            applyIframeAttributes(containerRef.current);
             const {volume: v, muted: m} = volumeRef.current;
             try {
               event.target.setVolume(Math.round(Math.max(0, Math.min(1, v)) * 100));
@@ -259,14 +271,15 @@ export function useYouTubeAudioPlayer({
               }
               callbacksRef.current.onStateChange(true);
             } else if (event.data === 2) {
-              // If playback paused without the user tapping Pause (e.g., screen lock or
-              // switching apps on Android), retry playVideo automatically so the track keeps
-              // playing and does not prematurely stop the foreground keep-alive service.
-              if (!userPausedRef.current && resumeAttemptsRef.current < 3) {
-                const attempt = resumeAttemptsRef.current + 1;
-                resumeAttemptsRef.current = attempt;
+              // If playback paused without the user tapping Pause (e.g., PiP resize
+              // or switching apps on Android), retry playVideo automatically so the
+              // track recovers without killing the foreground service or auto-PiP.
+              if (!userPausedRef.current && resumeAttemptsRef.current < RESUME_RETRY_DELAYS_MS.length) {
+                const attempt = resumeAttemptsRef.current;
+                resumeAttemptsRef.current = attempt + 1;
                 clearResumeRetry();
-                const delay = attempt === 1 ? 200 : attempt === 2 ? 600 : 1500;
+                const delay = RESUME_RETRY_DELAYS_MS[attempt];
+                logNativeDebugEvent(`YT auto-resume retry ${attempt + 1}/${RESUME_RETRY_DELAYS_MS.length}`);
                 resumeRetryTimerRef.current = window.setTimeout(() => {
                   resumeRetryTimerRef.current = null;
                   if (activeRef.current && !userPausedRef.current) {
@@ -279,6 +292,9 @@ export function useYouTubeAudioPlayer({
                 }, delay);
                 return;
               }
+              if (!userPausedRef.current) {
+                logNativeDebugEvent('YT paused after retries');
+              }
               callbacksRef.current.onStateChange(false);
             } else if (event.data === 0) {
               clearResumeRetry();
@@ -290,6 +306,7 @@ export function useYouTubeAudioPlayer({
           onError: (event) => {
             if (!activeRef.current) return;
             const code = event.data;
+            logNativeDebugEvent(`YT error ${code}`);
             let msg = 'Could not play this YouTube track.';
             if (code === 101 || code === 150) {
               msg = 'Uploader disabled embedded playback for this track. Try another result.';
@@ -303,12 +320,7 @@ export function useYouTubeAudioPlayer({
           },
         },
       });
-      try {
-        const iframe = containerRef.current?.querySelector('iframe');
-        iframe?.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-      } catch {
-        // Ignore
-      }
+      applyIframeAttributes(containerRef.current);
       return playerRef.current;
     } catch (err) {
       creatingRef.current = false;
@@ -397,12 +409,27 @@ export function useYouTubeAudioPlayer({
     }
   }, []);
 
+  const ensurePlaying = useCallback(() => {
+    if (!activeRef.current || userPausedRef.current || !playerRef.current || !readyRef.current) {
+      return;
+    }
+    try {
+      const state = playerRef.current.getPlayerState();
+      if (state !== 1 && state !== 3) {
+        playerRef.current.playVideo();
+      }
+    } catch {
+      // Ignore transient iframe errors
+    }
+  }, []);
+
   return {
     containerRef,
     loadAndPlay,
     play,
     pause,
     stop,
+    ensurePlaying,
     seekTo,
     getCurrentTime,
     setVolume,

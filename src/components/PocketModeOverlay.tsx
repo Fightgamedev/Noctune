@@ -21,6 +21,7 @@ import {
   isNativeAndroidBridgeAvailable,
   isNativePipSupported,
   openAndroidNotificationSettings,
+  openAndroidPipSettings,
   requestAndroidUnrestrictedBattery,
   syncNativeScreenDim,
   type AndroidReadinessStatus,
@@ -195,7 +196,10 @@ export function PocketModeOverlay({
   const safeDur = Number.isFinite(duration) && duration > 0 ? duration : track?.duration || 0;
   const pct = safeDur > 0 ? Math.min(100, (currentTime / safeDur) * 100) : 0;
   const needsSetup =
-    Boolean(readiness) && (!readiness!.notificationsEnabled || !readiness!.batteryUnrestricted);
+    Boolean(readiness) &&
+    (!readiness!.notificationsEnabled ||
+      !readiness!.batteryUnrestricted ||
+      (readiness!.pipSupported && !readiness!.pipAllowed));
   const ringCircumference = 2 * Math.PI * 26;
 
   // Pitch-black touch-locked screen: blocks pocket bumps while keeping YouTube playing
@@ -413,6 +417,7 @@ export function PocketModeOverlay({
                 <h3 className="text-base font-semibold text-[#FAFAFA]">Background Setup</h3>
                 <p className="mt-0.5 font-mono text-xs text-zinc-400">
                   Build {readiness?.buildVersion || 'dev'}
+                  {readiness?.lastPipEvent ? ` · ${readiness.lastPipEvent}` : ''}
                 </p>
               </div>
               <button
@@ -426,6 +431,35 @@ export function PocketModeOverlay({
             </div>
 
             <div className="space-y-3">
+              <div className="rounded-xl border border-white/10 bg-[#15151B] p-4">
+                <div className="flex items-start gap-3">
+                  {readiness?.pipSupported && readiness?.pipAllowed ? (
+                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
+                  ) : (
+                    <PictureInPicture2 className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
+                  )}
+                  <div>
+                    <p className="text-sm font-medium text-[#FAFAFA]">Mini Window (Picture-in-Picture)</p>
+                    <p className="text-xs text-zinc-400">
+                      {!readiness?.pipSupported
+                        ? 'Unavailable on this Android device'
+                        : readiness.pipAllowed
+                          ? 'On · Floats over Reddit and other apps'
+                          : 'Off · Allow this to listen while reading Reddit'}
+                    </p>
+                  </div>
+                </div>
+                {readiness?.pipSupported && (
+                  <button
+                    type="button"
+                    onClick={() => openAndroidPipSettings()}
+                    className="mt-3 min-h-[44px] w-full rounded-xl border border-white/15 bg-white/10 px-4 text-sm font-medium text-white hover:bg-white/15"
+                  >
+                    {readiness.pipAllowed ? 'Mini Window Settings' : 'Allow Mini Window'}
+                  </button>
+                )}
+              </div>
+
               <div className="rounded-xl border border-white/10 bg-[#15151B] p-4">
                 <div className="flex items-start gap-3">
                   {readiness?.notificationsEnabled ? (
@@ -478,13 +512,14 @@ export function PocketModeOverlay({
 
               <p className="rounded-xl border border-white/[0.08] bg-black/40 p-3 text-xs leading-relaxed text-zinc-300">
                 <strong>Using other apps (Reddit, Messages, etc.):</strong> Swipe home while playing
-                to shrink Noctune into a floating <strong>Mini Window (Picture-in-Picture)</strong>{' '}
-                with Previous, Play/Pause, and Next buttons so YouTube keeps playing while you read.
+                or tap <strong>Mini</strong> in the top bar to float Noctune as a{' '}
+                <strong>Mini Window</strong> with Previous, Play/Pause, and Next controls.
+                Split-screen with Reddit is also supported.
                 <br />
                 <br />
-                <strong>Screen off in your pocket:</strong> YouTube pauses embedded players when the
-                app is completely invisible. Use <strong>Lock Screen (Black OLED)</strong> above for
-                YouTube, or play imported/recorded files for physical power-button screen-off audio.
+                <strong>Screen off in your pocket:</strong> Use{' '}
+                <strong>Lock Screen (Black OLED)</strong> above for YouTube, or play imported and
+                recorded files for physical power-button screen-off audio.
               </p>
             </div>
           </div>

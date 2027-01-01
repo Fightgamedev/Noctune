@@ -82,6 +82,7 @@ import {
   enterNativePip,
   isNativePipSupported,
   subscribeNativeMediaControls,
+  subscribeNativePipError,
   subscribeNativePipMode,
   syncNativeKeepScreenOn,
   syncNativePlaybackState,
@@ -950,16 +951,39 @@ export default function App() {
     };
   }, [pocketModeOpen]);
 
+  const ytEnsurePlayingRef = useRef(ytPlayer.ensurePlaying);
+  ytEnsurePlayingRef.current = ytPlayer.ensurePlaying;
+
   // Listen for Android Picture-in-Picture mode transitions (multitasking with Reddit/other apps)
   useEffect(() => {
-    return subscribeNativePipMode((pipActive) => {
+    const unsubscribeMode = subscribeNativePipMode((pipActive) => {
       setIsInPip(pipActive);
       if (pipActive) {
         setPocketModeOpen(false);
         setMobilePlayerOpen(false);
       }
     });
-  }, []);
+    const unsubscribeError = subscribeNativePipError((msg) => {
+      pushToast(msg, 'error');
+    });
+    return () => {
+      unsubscribeMode();
+      unsubscribeError();
+    };
+  }, [pushToast]);
+
+  // Nudge YouTube playback immediately after entering PiP in case resizing triggered a blink-pause
+  useEffect(() => {
+    if (!isInPip || activeSourceRef.current !== 'youtube') return;
+    const t1 = window.setTimeout(() => ytEnsurePlayingRef.current(), 150);
+    const t2 = window.setTimeout(() => ytEnsurePlayingRef.current(), 550);
+    const t3 = window.setTimeout(() => ytEnsurePlayingRef.current(), 1200);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+    };
+  }, [isInPip]);
 
   // Wire persistent Android MediaSession & notification Play/Pause/Prev/Next controls
   useEffect(() => {
@@ -1445,8 +1469,8 @@ export default function App() {
         aria-hidden={!isInPip}
         className={
           isInPip && activeTrack?.source === 'youtube'
-            ? 'fixed inset-0 z-[120] h-screen w-screen bg-black opacity-100 [&_iframe]:h-full [&_iframe]:w-full'
-            : 'pointer-events-none fixed bottom-0 right-0 -z-50 h-[270px] w-[480px] overflow-hidden opacity-[0.001]'
+            ? 'fixed inset-0 z-[120] h-full w-full bg-black opacity-100 [&_iframe]:block [&_iframe]:h-full [&_iframe]:w-full'
+            : 'pointer-events-none fixed bottom-0 right-0 z-0 h-[270px] w-[480px] overflow-hidden opacity-[0.01]'
         }
       />
 
@@ -1477,8 +1501,8 @@ export default function App() {
       )}
 
       {/* Clean 3-Zone Top Bar (sticky desktop, non-sticky mobile to keep mobile sticky <= 15%) */}
-      <header className="z-20 border-b border-white/[0.06] bg-[#050507]/90 pt-safe backdrop-blur-md lg:sticky lg:top-0">
-        <div className="mx-auto flex h-[56px] max-w-[1280px] items-center justify-between gap-8 px-4 sm:px-6 lg:h-[60px] lg:px-8">
+      <header className="relative z-20 border-b border-white/[0.06] bg-[#050507]/90 pt-safe backdrop-blur-md lg:sticky lg:top-0">
+        <div className="mx-auto flex h-[56px] max-w-[1280px] items-center justify-between gap-4 px-4 sm:gap-8 sm:px-6 lg:h-[60px] lg:px-8">
           <button
             type="button"
             onClick={() => setView('listen')}
@@ -1525,7 +1549,7 @@ export default function App() {
                 className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.09] whitespace-nowrap shrink-0"
               >
                 <PictureInPicture2 className="h-3.5 w-3.5 text-zinc-200" />
-                <span className="hidden sm:inline">Mini</span>
+                <span>Mini</span>
               </button>
             )}
             <button
@@ -1541,7 +1565,7 @@ export default function App() {
       </header>
 
       {/* Main Content + Desktop Permanent Now Playing Stage */}
-      <div className="mx-auto flex max-w-[1280px] items-start gap-8 px-4 pb-[calc(128px+env(safe-area-inset-bottom,0px))] pt-6 sm:px-6 lg:px-8 lg:pb-12">
+      <div className="relative z-10 mx-auto flex max-w-[1280px] items-start gap-8 px-4 pb-[calc(128px+env(safe-area-inset-bottom,0px))] pt-6 sm:px-6 lg:px-8 lg:pb-12">
         <main className="min-w-0 flex-1">
           {!isOnline && (
             <div className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">

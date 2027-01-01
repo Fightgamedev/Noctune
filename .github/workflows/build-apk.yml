@@ -147,9 +147,13 @@ jobs:
                   super(context, attrs);
               }
 
+              private boolean shouldStayAlive() {
+                  return MainActivity.isPlaybackActive || MainActivity.isInPipMode;
+              }
+
               @Override
               protected void onWindowVisibilityChanged(int visibility) {
-                  if (MainActivity.isPlaybackActive && visibility != View.VISIBLE) {
+                  if (shouldStayAlive() && visibility != View.VISIBLE) {
                       super.onWindowVisibilityChanged(View.VISIBLE);
                       return;
                   }
@@ -158,7 +162,7 @@ jobs:
 
               @Override
               public void dispatchWindowVisibilityChanged(int visibility) {
-                  if (MainActivity.isPlaybackActive && visibility != View.VISIBLE) {
+                  if (shouldStayAlive() && visibility != View.VISIBLE) {
                       super.dispatchWindowVisibilityChanged(View.VISIBLE);
                       return;
                   }
@@ -167,7 +171,7 @@ jobs:
 
               @Override
               protected void onVisibilityChanged(View changedView, int visibility) {
-                  if (MainActivity.isPlaybackActive && visibility != View.VISIBLE) {
+                  if (shouldStayAlive() && visibility != View.VISIBLE) {
                       super.onVisibilityChanged(changedView, View.VISIBLE);
                       return;
                   }
@@ -176,7 +180,7 @@ jobs:
 
               @Override
               public int getWindowVisibility() {
-                  if (MainActivity.isPlaybackActive) {
+                  if (shouldStayAlive()) {
                       return View.VISIBLE;
                   }
                   return super.getWindowVisibility();
@@ -184,7 +188,7 @@ jobs:
 
               @Override
               public void onPause() {
-                  if (MainActivity.isPlaybackActive) {
+                  if (shouldStayAlive()) {
                       return;
                   }
                   super.onPause();
@@ -192,7 +196,7 @@ jobs:
 
               @Override
               public void pauseTimers() {
-                  if (MainActivity.isPlaybackActive) {
+                  if (shouldStayAlive()) {
                       return;
                   }
                   super.pauseTimers();
@@ -212,9 +216,6 @@ jobs:
           import android.content.Intent;
           import android.content.pm.ServiceInfo;
           import android.graphics.drawable.Icon;
-          import android.media.AudioAttributes;
-          import android.media.AudioFocusRequest;
-          import android.media.AudioManager;
           import android.media.MediaMetadata;
           import android.media.session.MediaSession;
           import android.media.session.PlaybackState;
@@ -232,33 +233,25 @@ jobs:
               public static final String EXTRA_COMMAND = "command";
               public static final String EXTRA_TITLE = "title";
               public static final String EXTRA_ARTIST = "artist";
+              public static final String EXTRA_PLAYING = "playing";
 
               private PowerManager.WakeLock wakeLock;
               private WifiManager.WifiLock wifiLock;
               private MediaSession mediaSession;
-              private AudioManager audioManager;
-              private AudioFocusRequest audioFocusRequest;
-
-              private final AudioManager.OnAudioFocusChangeListener focusChangeListener = focusChange -> {
-                  if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
-                      dispatchControl("pause");
-                  }
-              };
 
               @Override
               public void onCreate() {
                   super.onCreate();
-                  audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
                   createNotificationChannel();
                   initMediaSession();
                   acquireLocks();
-                  requestAudioFocus();
               }
 
               @Override
               public int onStartCommand(Intent intent, int flags, int startId) {
                   String title = "Noctune";
                   String artist = "Playing in background";
+                  boolean playing = true;
 
                   if (intent != null) {
                       String action = intent.getAction();
@@ -272,6 +265,7 @@ jobs:
                       }
                       String extraTitle = intent.getStringExtra(EXTRA_TITLE);
                       String extraArtist = intent.getStringExtra(EXTRA_ARTIST);
+                      playing = intent.getBooleanExtra(EXTRA_PLAYING, true);
                       if (extraTitle != null && !extraTitle.trim().isEmpty()) {
                           title = extraTitle.trim();
                       }
@@ -280,10 +274,13 @@ jobs:
                       }
                   }
 
+                  // Do NOT request AUDIOFOCUS_GAIN here: Android WebView already manages
+                  // media focus internally. Holding a second competing focus listener caused
+                  // AUDIOFOCUS_LOSS to fire when switching to Reddit (or starting WebView
+                  // playback), which immediately dispatched "pause" and killed playback.
                   acquireLocks();
-                  requestAudioFocus();
-                  updateMediaSession(title, artist);
-                  Notification notification = buildNotification(title, artist);
+                  updateMediaSession(title, artist, playing);
+                  Notification notification = buildNotification(title, artist, playing);
 
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                       startForeground(
@@ -337,7 +334,7 @@ jobs:
                   mediaSession.setActive(true);
               }
 
-              private void updateMediaSession(String title, String artist) {
+              private void updateMediaSession(String title, String artist, boolean playing) {
                   if (mediaSession == null) {
                       initMediaSession();
                   }
@@ -355,53 +352,14 @@ jobs:
                       | PlaybackState.ACTION_STOP;
                   PlaybackState state = new PlaybackState.Builder()
                       .setActions(actions)
-                      .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1.0f)
+                      .setState(
+                          playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
+                          PlaybackState.PLAYBACK_POSITION_UNKNOWN,
+                          playing ? 1.0f : 0.0f
+                      )
                       .build();
                   mediaSession.setPlaybackState(state);
                   mediaSession.setActive(true);
-              }
-
-              @SuppressWarnings("deprecation")
-              private void requestAudioFocus() {
-                  if (audioManager == null) return;
-                  try {
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                          if (audioFocusRequest == null) {
-                              AudioAttributes attrs = new AudioAttributes.Builder()
-                                  .setUsage(AudioAttributes.USAGE_MEDIA)
-                                  .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                                  .build();
-                              audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                                  .setAudioAttributes(attrs)
-                                  .setAcceptsDelayedFocusGain(true)
-                                  .setOnAudioFocusChangeListener(focusChangeListener)
-                                  .build();
-                          }
-                          audioManager.requestAudioFocus(audioFocusRequest);
-                      } else {
-                          audioManager.requestAudioFocus(
-                              focusChangeListener,
-                              AudioManager.STREAM_MUSIC,
-                              AudioManager.AUDIOFOCUS_GAIN
-                          );
-                      }
-                  } catch (Exception ignored) {
-                  }
-              }
-
-              @SuppressWarnings("deprecation")
-              private void abandonAudioFocus() {
-                  if (audioManager == null) return;
-                  try {
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                          if (audioFocusRequest != null) {
-                              audioManager.abandonAudioFocusRequest(audioFocusRequest);
-                          }
-                      } else {
-                          audioManager.abandonAudioFocus(focusChangeListener);
-                      }
-                  } catch (Exception ignored) {
-                  }
               }
 
               private void createNotificationChannel() {
@@ -411,7 +369,7 @@ jobs:
                           "Background Audio Playback",
                           NotificationManager.IMPORTANCE_LOW
                       );
-                      channel.setDescription("Keeps Noctune music playing when the screen is locked.");
+                      channel.setDescription("Keeps Noctune music playing while using other apps.");
                       channel.setSound(null, null);
                       channel.enableVibration(false);
                       channel.setShowBadge(false);
@@ -436,7 +394,7 @@ jobs:
               }
 
               @SuppressWarnings("deprecation")
-              private Notification buildNotification(String title, String artist) {
+              private Notification buildNotification(String title, String artist, boolean playing) {
                   Intent openIntent = new Intent(this, MainActivity.class);
                   openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                   PendingIntent contentPending = PendingIntent.getActivity(
@@ -455,7 +413,7 @@ jobs:
                       .setContentTitle(title)
                       .setContentText(artist)
                       .setContentIntent(contentPending)
-                      .setOngoing(true)
+                      .setOngoing(playing)
                       .setOnlyAlertOnce(true)
                       .setVisibility(Notification.VISIBILITY_PUBLIC)
                       .addAction(
@@ -467,9 +425,12 @@ jobs:
                       )
                       .addAction(
                           new Notification.Action.Builder(
-                              Icon.createWithResource(this, android.R.drawable.ic_media_pause),
-                              "Pause",
-                              makeActionIntent("pause", 2)
+                              Icon.createWithResource(
+                                  this,
+                                  playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play
+                              ),
+                              playing ? "Pause" : "Play",
+                              makeActionIntent(playing ? "pause" : "play", 2)
                           ).build()
                       )
                       .addAction(
@@ -551,7 +512,6 @@ jobs:
               @Override
               @SuppressWarnings("deprecation")
               public void onDestroy() {
-                  abandonAudioFocus();
                   if (mediaSession != null) {
                       try {
                           mediaSession.setActive(false);
@@ -580,6 +540,7 @@ jobs:
           package com.noctune.player;
 
           import android.Manifest;
+          import android.app.AppOpsManager;
           import android.app.PendingIntent;
           import android.app.PictureInPictureParams;
           import android.app.RemoteAction;
@@ -597,6 +558,7 @@ jobs:
           import android.os.Handler;
           import android.os.Looper;
           import android.os.PowerManager;
+          import android.os.Process;
           import android.provider.Settings;
           import android.util.Rational;
           import android.view.WindowManager;
@@ -608,14 +570,20 @@ jobs:
           import com.getcapacitor.BridgeActivity;
           import java.util.ArrayList;
           import java.util.List;
+          import org.json.JSONObject;
 
           public class MainActivity extends BridgeActivity {
               public static volatile boolean isPlaybackActive = false;
               public static volatile boolean isInPipMode = false;
               private static final int REQ_NOTIFICATIONS = 4041;
               private boolean receiverRegistered = false;
+              private boolean serviceRunning = false;
+              private String lastTitle = "Noctune";
+              private String lastArtist = "Playing in background";
+              private volatile String lastPipEvent = "Ready";
               private final Handler mainHandler = new Handler(Looper.getMainLooper());
               private final Runnable resumeRunnable = this::performWebViewResume;
+              private final Runnable stopServiceRunnable = this::stopKeepAliveServiceNow;
 
               private final BroadcastReceiver controlReceiver = new BroadcastReceiver() {
                   @Override
@@ -627,6 +595,7 @@ jobs:
                           || "toggle".equals(cmd)
                           || "next".equals(cmd)
                           || "prev".equals(cmd)) {
+                          lastPipEvent = "Control: " + cmd;
                           dispatchJsControl(cmd);
                       }
                   }
@@ -697,7 +666,21 @@ jobs:
                   });
               }
 
-              private void startKeepAliveService(String title, String artist) {
+              private void dispatchJsPipError(final String message) {
+                  lastPipEvent = message;
+                  runOnUiThread(() -> {
+                      if (getBridge() == null || getBridge().getWebView() == null) return;
+                      String quoted = JSONObject.quote(message != null ? message : "Mini Window error");
+                      String js =
+                          "window.dispatchEvent(new CustomEvent('noctune-pip-error',{detail:"
+                              + quoted
+                              + "}));";
+                      getBridge().getWebView().evaluateJavascript(js, null);
+                  });
+              }
+
+              private void startKeepAliveService(String title, String artist, boolean playing) {
+                  mainHandler.removeCallbacks(stopServiceRunnable);
                   try {
                       Intent serviceIntent = new Intent(this, PlaybackKeepAliveService.class);
                       serviceIntent.setAction(PlaybackKeepAliveService.ACTION_START);
@@ -709,21 +692,26 @@ jobs:
                           PlaybackKeepAliveService.EXTRA_ARTIST,
                           artist != null ? artist : "Playing in background"
                       );
+                      serviceIntent.putExtra(PlaybackKeepAliveService.EXTRA_PLAYING, playing);
                       ContextCompat.startForegroundService(this, serviceIntent);
-                  } catch (Exception ignored) {
+                      serviceRunning = true;
+                  } catch (Exception e) {
+                      lastPipEvent = "Service start blocked: " + e.getClass().getSimpleName();
                   }
               }
 
-              private void stopKeepAliveService() {
+              private void stopKeepAliveServiceNow() {
+                  if (isPlaybackActive || isInPipMode) return;
                   try {
                       Intent serviceIntent = new Intent(this, PlaybackKeepAliveService.class);
                       stopService(serviceIntent);
+                      serviceRunning = false;
                   } catch (Exception ignored) {
                   }
               }
 
               private void performWebViewResume() {
-                  if (!isPlaybackActive || getBridge() == null) return;
+                  if ((!isPlaybackActive && !isInPipMode) || getBridge() == null) return;
                   WebView wv = getBridge().getWebView();
                   if (wv == null) return;
                   try {
@@ -798,6 +786,20 @@ jobs:
                   }
               }
 
+              private void openPipSettingsScreen() {
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          Intent intent = new Intent("android.settings.PICTURE_IN_PICTURE_SETTINGS");
+                          intent.setData(Uri.parse("package:" + getPackageName()));
+                          intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                          startActivity(intent);
+                          return;
+                      }
+                  } catch (Exception ignored) {
+                  }
+                  openAppDetailsFallback();
+              }
+
               private void requestIgnoreBatteryOptimizationsScreen() {
                   try {
                       if (!checkBatteryUnrestricted()) {
@@ -821,6 +823,32 @@ jobs:
               private boolean supportsPip() {
                   return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                       && getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE);
+              }
+
+              @SuppressWarnings("deprecation")
+              private boolean checkPipAllowed() {
+                  if (!supportsPip() || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false;
+                  try {
+                      AppOpsManager appOps = (AppOpsManager) getSystemService(Context.APP_OPS_SERVICE);
+                      if (appOps == null) return true;
+                      int mode;
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                          mode = appOps.unsafeCheckOpNoThrow(
+                              AppOpsManager.OPSTR_PICTURE_IN_PICTURE,
+                              Process.myUid(),
+                              getPackageName()
+                          );
+                      } else {
+                          mode = appOps.checkOpNoThrow(
+                              AppOpsManager.OPSTR_PICTURE_IN_PICTURE,
+                              Process.myUid(),
+                              getPackageName()
+                          );
+                      }
+                      return mode == AppOpsManager.MODE_ALLOWED || mode == AppOpsManager.MODE_DEFAULT;
+                  } catch (Exception ignored) {
+                      return true;
+                  }
               }
 
               private PendingIntent makePipActionIntent(String command, int requestCode) {
@@ -870,7 +898,7 @@ jobs:
                       .setAspectRatio(new Rational(16, 9))
                       .setActions(actions);
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                      builder.setAutoEnterEnabled(isPlaybackActive);
+                      builder.setAutoEnterEnabled(isPlaybackActive && checkPipAllowed());
                       builder.setSeamlessResizeEnabled(true);
                   }
                   return builder.build();
@@ -883,18 +911,39 @@ jobs:
                       if (params != null) {
                           setPictureInPictureParams(params);
                       }
-                  } catch (Exception ignored) {
+                  } catch (Exception e) {
+                      lastPipEvent = "setPiPParams failed: " + e.getClass().getSimpleName();
                   }
               }
 
               private void enterPipModeNow() {
-                  if (!supportsPip() || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+                  if (!supportsPip() || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                      dispatchJsPipError("Mini Window (Picture-in-Picture) is not supported on this device.");
+                      return;
+                  }
+                  if (!checkPipAllowed()) {
+                      dispatchJsPipError("Picture-in-Picture is turned OFF for Noctune. Open Background Setup to allow it.");
+                      return;
+                  }
                   try {
+                      // Pre-promote iframe to full viewport so there is no blank transition frame
+                      dispatchJsPipChanged(true);
                       PictureInPictureParams params = buildPipParams();
-                      if (params != null) {
-                          enterPictureInPictureMode(params);
+                      if (params == null) {
+                          dispatchJsPipChanged(false);
+                          dispatchJsPipError("Could not build Mini Window parameters.");
+                          return;
                       }
-                  } catch (Exception ignored) {
+                      boolean entered = enterPictureInPictureMode(params);
+                      if (entered) {
+                          lastPipEvent = "Entered Mini Window";
+                      } else {
+                          dispatchJsPipChanged(false);
+                          dispatchJsPipError("Android declined Mini Window. Check Picture-in-Picture in Background Setup.");
+                      }
+                  } catch (Exception e) {
+                      dispatchJsPipChanged(false);
+                      dispatchJsPipError("Mini Window failed: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
                   }
               }
 
@@ -927,6 +976,9 @@ jobs:
               ) {
                   super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
                   isInPipMode = isInPictureInPictureMode;
+                  lastPipEvent = isInPictureInPictureMode
+                      ? "Active in Mini Window"
+                      : "Returned to full app";
                   if (isInPictureInPictureMode) {
                       try {
                           WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -936,11 +988,15 @@ jobs:
                       }
                   }
                   dispatchJsPipChanged(isInPictureInPictureMode);
-                  if (isPlaybackActive) {
+                  if (isPlaybackActive || isInPictureInPictureMode) {
                       keepWebViewAlive();
                   }
                   if (!isInPictureInPictureMode) {
                       updatePipParams();
+                      if (!isPlaybackActive) {
+                          mainHandler.removeCallbacks(stopServiceRunnable);
+                          mainHandler.postDelayed(stopServiceRunnable, 600L);
+                      }
                   }
               }
 
@@ -954,7 +1010,7 @@ jobs:
               @Override
               public void onPause() {
                   super.onPause();
-                  if (isPlaybackActive) {
+                  if (isPlaybackActive || isInPipMode) {
                       keepWebViewAlive();
                   }
               }
@@ -962,7 +1018,7 @@ jobs:
               @Override
               public void onStop() {
                   super.onStop();
-                  if (isPlaybackActive) {
+                  if (isPlaybackActive || isInPipMode) {
                       keepWebViewAlive();
                   }
               }
@@ -980,7 +1036,7 @@ jobs:
                   }
                   if (isFinishing()) {
                       isPlaybackActive = false;
-                      stopKeepAliveService();
+                      stopKeepAliveServiceNow();
                   }
                   try {
                       WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -995,13 +1051,24 @@ jobs:
                   @JavascriptInterface
                   public void setPlaybackState(final boolean playing, final String title, final String artist) {
                       isPlaybackActive = playing;
+                      if (title != null && !title.trim().isEmpty()) {
+                          lastTitle = title.trim();
+                      }
+                      if (artist != null && !artist.trim().isEmpty()) {
+                          lastArtist = artist.trim();
+                      }
                       runOnUiThread(() -> {
                           updatePipParams();
                           if (playing) {
-                              startKeepAliveService(title, artist);
+                              startKeepAliveService(lastTitle, lastArtist, true);
                           } else {
                               mainHandler.removeCallbacks(resumeRunnable);
-                              stopKeepAliveService();
+                              if (isInPipMode && serviceRunning) {
+                                  startKeepAliveService(lastTitle, lastArtist, false);
+                              } else {
+                                  mainHandler.removeCallbacks(stopServiceRunnable);
+                                  mainHandler.postDelayed(stopServiceRunnable, 1500L);
+                              }
                           }
                       });
                   }
@@ -1012,8 +1079,30 @@ jobs:
                   }
 
                   @JavascriptInterface
+                  public boolean isPipAllowed() {
+                      return checkPipAllowed();
+                  }
+
+                  @JavascriptInterface
+                  public String getLastPipEvent() {
+                      return lastPipEvent;
+                  }
+
+                  @JavascriptInterface
+                  public void logDebugEvent(final String message) {
+                      if (message != null && !message.trim().isEmpty()) {
+                          lastPipEvent = message.trim();
+                      }
+                  }
+
+                  @JavascriptInterface
                   public void enterPictureInPicture() {
                       runOnUiThread(MainActivity.this::enterPipModeNow);
+                  }
+
+                  @JavascriptInterface
+                  public void openPipSettings() {
+                      runOnUiThread(MainActivity.this::openPipSettingsScreen);
                   }
 
                   @JavascriptInterface
@@ -1132,6 +1221,13 @@ jobs:
               );
               console.log("Enabled android:resizeableActivity=true on MainActivity.");
             }
+            if (!xml.includes("hardwareAccelerated")) {
+              xml = xml.replace(
+                /(<activity\b[^>]*android:name="[^"]*MainActivity"[^>]*)(>)/,
+                "$1\n            android:hardwareAccelerated=\"true\"$2"
+              );
+              console.log("Enabled android:hardwareAccelerated=true on MainActivity.");
+            }
             fs.writeFileSync(path, xml, "utf8");
             const required = [
               "PlaybackKeepAliveService",
@@ -1140,7 +1236,8 @@ jobs:
               "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
               "WAKE_LOCK",
               "supportsPictureInPicture",
-              "resizeableActivity"
+              "resizeableActivity",
+              "hardwareAccelerated"
             ];
             for (const key of required) {
               if (!xml.includes(key)) {

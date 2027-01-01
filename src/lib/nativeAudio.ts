@@ -3,7 +3,11 @@ interface NoctuneNativeBridge {
   setKeepScreenOn?: (keepOn: boolean) => void;
   setScreenBrightness?: (brightness: number) => void;
   isPipSupported?: () => boolean;
+  isPipAllowed?: () => boolean;
   enterPictureInPicture?: () => void;
+  openPipSettings?: () => void;
+  getLastPipEvent?: () => string;
+  logDebugEvent?: (message: string) => void;
   areNotificationsEnabled?: () => boolean;
   isBatteryUnrestricted?: () => boolean;
   getAppVersion?: () => string;
@@ -15,6 +19,9 @@ export interface AndroidReadinessStatus {
   buildVersion: string;
   notificationsEnabled: boolean;
   batteryUnrestricted: boolean;
+  pipSupported: boolean;
+  pipAllowed: boolean;
+  lastPipEvent: string;
 }
 
 function getNativeBridge(): NoctuneNativeBridge | null {
@@ -35,16 +42,27 @@ export function getAndroidReadiness(): AndroidReadinessStatus | null {
       ? String(import.meta.env.VITE_APP_VERSION)
       : 'dev';
   try {
+    const pipSupported = Boolean(bridge.isPipSupported?.());
     return {
       buildVersion: bridge.getAppVersion?.() || envVersion,
       notificationsEnabled: Boolean(bridge.areNotificationsEnabled?.()),
       batteryUnrestricted: Boolean(bridge.isBatteryUnrestricted?.()),
+      pipSupported,
+      pipAllowed: pipSupported
+        ? typeof bridge.isPipAllowed === 'function'
+          ? Boolean(bridge.isPipAllowed())
+          : true
+        : false,
+      lastPipEvent: bridge.getLastPipEvent?.() || 'Ready',
     };
   } catch {
     return {
       buildVersion: envVersion,
       notificationsEnabled: false,
       batteryUnrestricted: false,
+      pipSupported: false,
+      pipAllowed: false,
+      lastPipEvent: 'Status unavailable',
     };
   }
 }
@@ -57,9 +75,25 @@ export function openAndroidNotificationSettings(): void {
   }
 }
 
+export function openAndroidPipSettings(): void {
+  try {
+    getNativeBridge()?.openPipSettings?.();
+  } catch {
+    // Ignore when bridge is unavailable
+  }
+}
+
 export function requestAndroidUnrestrictedBattery(): void {
   try {
     getNativeBridge()?.requestUnrestrictedBattery?.();
+  } catch {
+    // Ignore when bridge is unavailable
+  }
+}
+
+export function logNativeDebugEvent(message: string): void {
+  try {
+    getNativeBridge()?.logDebugEvent?.(message);
   } catch {
     // Ignore when bridge is unavailable
   }
@@ -106,6 +140,17 @@ export function isNativePipSupported(): boolean {
   }
 }
 
+export function isNativePipAllowed(): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge) return false;
+  try {
+    if (!bridge.isPipSupported?.()) return false;
+    return typeof bridge.isPipAllowed === 'function' ? Boolean(bridge.isPipAllowed()) : true;
+  } catch {
+    return false;
+  }
+}
+
 export function enterNativePip(): void {
   try {
     getNativeBridge()?.enterPictureInPicture?.();
@@ -121,6 +166,18 @@ export function subscribeNativePipMode(onChange: (isInPip: boolean) => void): ()
   };
   window.addEventListener('noctune-pip-changed', listener);
   return () => window.removeEventListener('noctune-pip-changed', listener);
+}
+
+export function subscribeNativePipError(onError: (message: string) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const listener = (event: Event) => {
+    const detail = (event as CustomEvent<string>).detail;
+    if (typeof detail === 'string' && detail.trim()) {
+      onError(detail.trim());
+    }
+  };
+  window.addEventListener('noctune-pip-error', listener);
+  return () => window.removeEventListener('noctune-pip-error', listener);
 }
 
 export function subscribeNativeMediaControls(handlers: {
