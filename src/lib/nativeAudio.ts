@@ -68,6 +68,24 @@ export function getAndroidReadiness(): AndroidReadinessStatus | null {
   }
 }
 
+export function getDisplayAppVersion(): string {
+  const envVersion =
+    typeof import.meta !== 'undefined' && import.meta.env?.VITE_APP_VERSION
+      ? String(import.meta.env.VITE_APP_VERSION).trim()
+      : '';
+  let raw = envVersion;
+  try {
+    const nativeVersion = getNativeBridge()?.getAppVersion?.()?.trim();
+    if (nativeVersion && nativeVersion !== 'dev') {
+      raw = nativeVersion;
+    }
+  } catch {
+    // Fall back to build/default version
+  }
+  const normalized = !raw || raw === 'dev' ? '1.0' : raw.replace(/^v/i, '');
+  return `v${normalized}`;
+}
+
 export function openAndroidNotificationSettings(): void {
   try {
     getNativeBridge()?.openNotificationSettings?.();

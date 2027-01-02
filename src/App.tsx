@@ -82,6 +82,7 @@ import {
 import {
   enterNativePip,
   getAndroidReadiness,
+  getDisplayAppVersion,
   isNativeAndroidBridgeAvailable,
   isNativePipAllowed,
   isNativePipSupported,
@@ -169,6 +170,7 @@ export default function App() {
   const [pocketModeOpen, setPocketModeOpen] = useState<boolean>(false);
   const [isInPip, setIsInPip] = useState<boolean>(false);
   const [pipSupported, setPipSupported] = useState<boolean>(() => isNativePipSupported());
+  const [appVersion, setAppVersion] = useState<string>(() => getDisplayAppVersion());
   const [permPromptOpen, setPermPromptOpen] = useState<boolean>(false);
   const [permPromptAuto, setPermPromptAuto] = useState<boolean>(false);
   const [permPromptReason, setPermPromptReason] = useState<string | null>(null);
@@ -970,6 +972,7 @@ export default function App() {
     const checkBridgeAndPrompt = () => {
       if (!isNativeAndroidBridgeAvailable()) return;
       setPipSupported(isNativePipSupported());
+      setAppVersion(getDisplayAppVersion());
       if (prompted) return;
       const status = getAndroidReadiness();
       if (!status) return;
@@ -1588,9 +1591,14 @@ export default function App() {
           <button
             type="button"
             onClick={() => setView('listen')}
-            className="font-display text-lg font-bold tracking-tight text-[#FAFAFA] whitespace-nowrap shrink-0"
+            className="inline-flex items-baseline gap-2 whitespace-nowrap shrink-0"
           >
-            Noctune
+            <span className="font-display text-lg font-bold tracking-tight text-[#FAFAFA]">
+              Noctune
+            </span>
+            <span className="font-mono text-[11px] font-medium text-zinc-400">
+              {appVersion}
+            </span>
           </button>
 
           <nav className="hidden items-center gap-7 lg:flex" aria-label="Main navigation">
