@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useState} from 'react';
+import {isStandaloneNativeApp} from '../lib/api';
 import {
   getAndroidReadiness,
   getDisplayAppVersion,
@@ -14,8 +15,11 @@ import {
 } from '../lib/nativeAudio';
 
 export type PermissionState = 'granted' | 'needed' | 'denied' | 'unsupported';
+export type RuntimeEnvironment = 'native' | 'webview-no-bridge' | 'browser';
 
 export interface UnifiedPermissionsState {
+  runtimeMode: RuntimeEnvironment;
+  originLabel: string;
   isNativeAndroid: boolean;
   buildVersion: string;
   lastPipEvent: string;
@@ -26,11 +30,31 @@ export interface UnifiedPermissionsState {
   pipSupported: boolean;
 }
 
+function getOriginLabel(): string {
+  if (typeof window === 'undefined') return '';
+  return window.location.origin || window.location.hostname || '';
+}
+
+function detectRuntimeMode(): RuntimeEnvironment {
+  if (isNativeAndroidBridgeAvailable()) return 'native';
+  if (typeof navigator !== 'undefined') {
+    const isAndroidWebView = /; wv\)/i.test(navigator.userAgent || '');
+    if (isAndroidWebView || isStandaloneNativeApp()) {
+      return 'webview-no-bridge';
+    }
+  }
+  return 'browser';
+}
+
 function getInitialState(): UnifiedPermissionsState {
-  const native = isNativeAndroidBridgeAvailable();
-  if (native) {
+  const runtimeMode = detectRuntimeMode();
+  const originLabel = getOriginLabel();
+
+  if (runtimeMode === 'native') {
     const r = getAndroidReadiness();
     return {
+      runtimeMode,
+      originLabel,
       isNativeAndroid: true,
       buildVersion: getDisplayAppVersion(),
       lastPipEvent: r?.lastPipEvent || 'Ready',
@@ -55,6 +79,8 @@ function getInitialState(): UnifiedPermissionsState {
         : 'needed';
 
   return {
+    runtimeMode,
+    originLabel,
     isNativeAndroid: false,
     buildVersion: getDisplayAppVersion(),
     lastPipEvent: '',
@@ -71,10 +97,14 @@ export function usePermissionsStatus(active: boolean) {
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const native = isNativeAndroidBridgeAvailable();
-    if (native) {
+    const runtimeMode = detectRuntimeMode();
+    const originLabel = getOriginLabel();
+
+    if (runtimeMode === 'native') {
       const r = getAndroidReadiness();
       setState({
+        runtimeMode,
+        originLabel,
         isNativeAndroid: true,
         buildVersion: getDisplayAppVersion(),
         lastPipEvent: r?.lastPipEvent || 'Ready',
@@ -115,6 +145,8 @@ export function usePermissionsStatus(active: boolean) {
           : 'needed';
 
     setState({
+      runtimeMode,
+      originLabel,
       isNativeAndroid: false,
       buildVersion: getDisplayAppVersion(),
       lastPipEvent: '',

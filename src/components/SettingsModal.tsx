@@ -115,7 +115,10 @@ export function SettingsModal({
         granted: 'Allowed · Lock controls active',
         needed: 'Needed · Required for background playback',
         denied: 'Blocked · Turn on in system settings',
-        unsupported: 'Unavailable in this browser',
+        unsupported:
+          state.runtimeMode === 'webview-no-bridge'
+            ? 'Needs latest APK native bridge'
+            : 'Unavailable in this browser',
       }),
       icon: Bell,
       actionLabel:
@@ -143,7 +146,10 @@ export function SettingsModal({
       statusText: formatStatusLabel(state.battery, {
         granted: 'Unrestricted · Protected from sleep',
         needed: 'Optimized · Android may pause audio',
-        unsupported: 'Android APK setting (not needed in browser)',
+        unsupported:
+          state.runtimeMode === 'webview-no-bridge'
+            ? 'Needs latest APK native bridge'
+            : 'Android APK setting (not needed in browser)',
       }),
       icon: BatteryCharging,
       actionLabel:
@@ -162,7 +168,9 @@ export function SettingsModal({
         needed: 'Off · Required for YouTube over other apps',
         unsupported: state.isNativeAndroid
           ? 'Not supported on this Android device'
-          : 'Android APK feature (use split-screen in browser)',
+          : state.runtimeMode === 'webview-no-bridge'
+            ? 'Needs latest APK native bridge'
+            : 'Android APK feature (use split-screen in browser)',
       }),
       icon: PictureInPicture2,
       actionLabel:
@@ -240,17 +248,27 @@ export function SettingsModal({
                 <h3 className="text-base font-semibold text-[#FAFAFA]">
                   {allReady
                     ? 'All permissions are ready'
-                    : 'Review app permissions'}
+                    : state.runtimeMode === 'webview-no-bridge'
+                      ? 'Update required — native bridge missing'
+                      : 'Review app permissions'}
                 </h3>
                 <p className="mt-1 text-sm leading-relaxed text-zinc-300">
-                  {state.isNativeAndroid
+                  {state.runtimeMode === 'native'
                     ? 'Allow these permissions so Noctune can record songs, keep playing when your phone is locked, and float over apps like Photos or Chrome.'
-                    : 'You are viewing Noctune in a web browser. Microphone and Notification checks work here; Battery and Mini Window controls activate inside the Android APK.'}
+                    : state.runtimeMode === 'webview-no-bridge'
+                      ? 'You are inside the Android app shell, but the native Android bridge did not load. This usually means an older APK is installed or NOCTUNE_SERVER_URL is loading a remote copy. Install the latest standalone Noctune-debug.apk from GitHub Releases.'
+                      : 'You are viewing Noctune in a web browser. Microphone and Notification checks work here; Battery and Mini Window controls activate inside the Android APK.'}
                 </p>
                 <p className="mt-2 font-mono text-xs tabular-nums text-zinc-400">
                   {grantedItems.length} of {supportedItems.length} ready
                   <span aria-hidden="true"> · </span>
                   Noctune {appVersion}
+                  {state.runtimeMode === 'webview-no-bridge' && (
+                    <>
+                      <span aria-hidden="true"> · </span>
+                      <span className="text-amber-300">Bridge missing</span>
+                    </>
+                  )}
                 </p>
               </div>
             </div>
@@ -404,9 +422,13 @@ export function SettingsModal({
           {/* Quiet version / Android build note */}
           <p className="text-center font-mono text-[11px] text-zinc-500">
             Noctune {appVersion}
-            {state.isNativeAndroid && state.lastPipEvent
+            {state.runtimeMode === 'native' && state.lastPipEvent
               ? ` · ${state.lastPipEvent}`
-              : ''}
+              : state.runtimeMode === 'webview-no-bridge'
+                ? ` · Bridge missing${state.originLabel ? ` · ${state.originLabel}` : ''}`
+                : state.originLabel
+                  ? ` · Browser · ${state.originLabel}`
+                  : ''}
           </p>
         </div>
       </div>

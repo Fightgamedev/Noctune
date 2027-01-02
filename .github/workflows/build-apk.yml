@@ -46,7 +46,14 @@ jobs:
       - name: Build web app
         env:
           VITE_APP_VERSION: 1.0.${{ github.run_number }}
-        run: npm run build
+        run: |
+          npm run build
+          EXPECTED_VER="1.0.${{ github.run_number }}"
+          if ! grep -rq "$EXPECTED_VER" dist/assets/; then
+            echo "::error::Compiled bundle does not contain expected version $EXPECTED_VER!"
+            exit 1
+          fi
+          echo "Verified build version $EXPECTED_VER is baked into dist/assets/."
 
       - name: Install Capacitor 7 CLI and Android platform
         run: npm install --no-save --no-audit --no-fund --legacy-peer-deps @capacitor/core@7.6.11 @capacitor/cli@7.6.11 @capacitor/android@7.6.11
@@ -56,6 +63,7 @@ jobs:
           NOCTUNE_SERVER_URL: ${{ vars.NOCTUNE_SERVER_URL }}
         run: |
           if [ -n "$NOCTUNE_SERVER_URL" ]; then
+            echo "::warning::NOCTUNE_SERVER_URL is set — APK will load the remote server instead of bundled v1.0.${{ github.run_number }} assets."
             node -e '
               const fs = require("fs");
               const cfg = JSON.parse(fs.readFileSync("capacitor.config.json", "utf8"));
@@ -73,18 +81,107 @@ jobs:
           rm -rf android
           npx cap add android
 
-      - name: Generate Noctune Android app icons & splash
-        continue-on-error: true
+      - name: Generate Noctune Android app icons & adaptive launcher
         run: |
-          if [ -f "public/pwa-512x512.png" ]; then
-            mkdir -p resources
-            cp public/pwa-512x512.png resources/icon.png
-            if [ -f "public/pwa-maskable-512x512.png" ]; then
-              cp public/pwa-maskable-512x512.png resources/splash.png
-            fi
-            npx --yes @capacitor/assets generate --android --iconBackgroundColor '#050507' --splashBackgroundColor '#050507'
-            rm -rf resources
-          fi
+          python3 -c "import PIL" 2>/dev/null || python3 -m pip install --quiet --break-system-packages Pillow || python3 -m pip install --quiet Pillow
+          python3 - <<'PYEOF'
+          import os
+          from PIL import Image, ImageDraw
+
+          src_square = "public/pwa-512x512.png"
+          src_maskable = "public/pwa-maskable-512x512.png"
+          if not os.path.isfile(src_square):
+              raise FileNotFoundError(f"Missing required icon source: {src_square}")
+
+          base_icon = Image.open(src_square).convert("RGBA")
+          fg_source = Image.open(src_maskable).convert("RGBA") if os.path.isfile(src_maskable) else base_icon
+          res_root = "android/app/src/main/res"
+
+          legacy_sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          fg_sizes = {
+              "mipmap-mdpi": 108,
+              "mipmap-hdpi": 162,
+              "mipmap-xhdpi": 216,
+              "mipmap-xxhdpi": 324,
+              "mipmap-xxxhdpi": 432,
+          }
+
+          written = []
+          for folder, size in legacy_sizes.items():
+              out_dir = os.path.join(res_root, folder)
+              os.makedirs(out_dir, exist_ok=True)
+
+              square = base_icon.resize((size, size), Image.Resampling.LANCZOS)
+              sq_path = os.path.join(out_dir, "ic_launcher.png")
+              square.save(sq_path, "PNG")
+              written.append((sq_path, size))
+
+              # Antialiased circular mask for legacy round launcher icon
+              mask_scale = 4
+              mask = Image.new("L", (size * mask_scale, size * mask_scale), 0)
+              draw = ImageDraw.Draw(mask)
+              draw.ellipse((0, 0, size * mask_scale - 1, size * mask_scale - 1), fill=255)
+              mask = mask.resize((size, size), Image.Resampling.LANCZOS)
+              round_icon = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+              round_icon.paste(square, (0, 0), mask)
+              rd_path = os.path.join(out_dir, "ic_launcher_round.png")
+              round_icon.save(rd_path, "PNG")
+              written.append((rd_path, size))
+
+          for folder, size in fg_sizes.items():
+              out_dir = os.path.join(res_root, folder)
+              os.makedirs(out_dir, exist_ok=True)
+
+              # Fit icon inside the 66% Android adaptive safe zone so circles/squircles never clip
+              inner = int(round(size * 0.72))
+              scaled = fg_source.resize((inner, inner), Image.Resampling.LANCZOS)
+              canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+              offset = (size - inner) // 2
+              canvas.paste(scaled, (offset, offset), scaled)
+              fg_path = os.path.join(out_dir, "ic_launcher_foreground.png")
+              canvas.save(fg_path, "PNG")
+              written.append((fg_path, size))
+
+          anydpi_dir = os.path.join(res_root, "mipmap-anydpi-v26")
+          os.makedirs(anydpi_dir, exist_ok=True)
+          adaptive_xml = """<?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background" />
+              <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+          </adaptive-icon>
+          """
+          for xml_name in ("ic_launcher.xml", "ic_launcher_round.xml"):
+              p = os.path.join(anydpi_dir, xml_name)
+              with open(p, "w", encoding="utf-8") as f:
+                  f.write(adaptive_xml)
+              assert os.path.getsize(p) > 80, f"Empty adaptive XML: {p}"
+
+          values_dir = os.path.join(res_root, "values")
+          os.makedirs(values_dir, exist_ok=True)
+          bg_xml_path = os.path.join(values_dir, "ic_launcher_background.xml")
+          with open(bg_xml_path, "w", encoding="utf-8") as f:
+              f.write(
+                  '<?xml version="1.0" encoding="utf-8"?>\n'
+                  '<resources>\n'
+                  '    <color name="ic_launcher_background">#050507</color>\n'
+                  '</resources>\n'
+              )
+
+          for path, expected in written:
+              if not os.path.isfile(path) or os.path.getsize(path) < 400:
+                  raise RuntimeError(f"Generated icon missing or too small: {path}")
+              with Image.open(path) as chk:
+                  if chk.size != (expected, expected):
+                      raise RuntimeError(f"Icon size mismatch for {path}: got {chk.size}, expected {(expected, expected)}")
+
+          print(f"Verified {len(written)} Noctune launcher icon PNGs + adaptive XMLs.")
+          PYEOF
 
       - name: Sync web assets to Android
         run: |
@@ -607,6 +704,17 @@ jobs:
                   }
               };
 
+              private boolean bridgeAttached = false;
+
+              @Override
+              protected void load() {
+                  WebView wv = findViewById(R.id.webview);
+                  if (wv != null) {
+                      attachNativeBridgeToWebView(wv);
+                  }
+                  super.load();
+              }
+
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
@@ -616,20 +724,27 @@ jobs:
                   updatePipParams();
               }
 
-              private void setupWebViewBridge() {
-                  if (getBridge() == null) return;
-                  WebView wv = getBridge().getWebView();
-                  if (wv == null) return;
+              private void attachNativeBridgeToWebView(WebView wv) {
                   wv.getSettings().setMediaPlaybackRequiresUserGesture(false);
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                       wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
                   }
-                  wv.addJavascriptInterface(new NoctuneBridge(), "NoctuneNative");
+                  if (!bridgeAttached) {
+                      wv.addJavascriptInterface(new NoctuneBridge(), "NoctuneNative");
+                      bridgeAttached = true;
+                  }
                   if (wv instanceof KeepAliveWebView) {
                       lastPipEvent = "Ready (KeepAlive active)";
                   } else {
                       lastPipEvent = "Warning: stock WebView (" + wv.getClass().getSimpleName() + ")";
                   }
+              }
+
+              private void setupWebViewBridge() {
+                  if (getBridge() == null) return;
+                  WebView wv = getBridge().getWebView();
+                  if (wv == null) return;
+                  attachNativeBridgeToWebView(wv);
                   wv.evaluateJavascript(
                       "window.dispatchEvent(new CustomEvent('noctune-bridge-ready'));",
                       null
