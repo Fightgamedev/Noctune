@@ -1,7 +1,4 @@
 import {
-  BatteryCharging,
-  Bell,
-  CheckCircle2,
   Lock,
   LockOpen,
   Pause,
@@ -10,7 +7,6 @@ import {
   SkipBack,
   SkipForward,
   SlidersHorizontal,
-  X,
 } from 'lucide-react';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {useWakeLock} from '../hooks/useWakeLock';
@@ -20,13 +16,12 @@ import {
   getAndroidReadiness,
   isNativeAndroidBridgeAvailable,
   isNativePipSupported,
-  openAndroidNotificationSettings,
-  openAndroidPipSettings,
-  requestAndroidUnrestrictedBattery,
+  subscribeNativePermissionsUpdated,
   syncNativeScreenDim,
   type AndroidReadinessStatus,
 } from '../lib/nativeAudio';
 import type {Track} from '../types/music';
+import {BackgroundPermissionsModal} from './BackgroundPermissionsModal';
 
 interface PocketModeOverlayProps {
   open: boolean;
@@ -182,10 +177,12 @@ export function PocketModeOverlay({
   useEffect(() => {
     if (!open || !hasNativeAndroid) return;
     refreshReadiness();
+    const unsub = subscribeNativePermissionsUpdated(refreshReadiness);
     const handleReturn = () => refreshReadiness();
     window.addEventListener('focus', handleReturn);
     document.addEventListener('visibilitychange', handleReturn);
     return () => {
+      unsub();
       window.removeEventListener('focus', handleReturn);
       document.removeEventListener('visibilitychange', handleReturn);
     };
@@ -394,137 +391,14 @@ export function PocketModeOverlay({
         </div>
       </div>
 
-      {/* Android-only Background Playback Setup Drawer */}
-      {setupOpen && hasNativeAndroid && (
-        <div
-          className="fixed inset-0 z-[80] flex items-end justify-center bg-black/80 p-4 sm:items-center"
-          onClick={(e) => {
-            e.stopPropagation();
-            setSetupOpen(false);
-          }}
-          onDoubleClick={(e) => e.stopPropagation()}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Background Playback Setup"
-            className="w-full max-w-md rounded-2xl border border-white/15 bg-[#0E0E12] p-5 text-left text-[#FAFAFA] shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base font-semibold text-[#FAFAFA]">Background Setup</h3>
-                <p className="mt-0.5 font-mono text-xs text-zinc-400">
-                  Build {readiness?.buildVersion || 'dev'}
-                  {readiness?.lastPipEvent ? ` · ${readiness.lastPipEvent}` : ''}
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close Background Setup"
-                onClick={() => setSetupOpen(false)}
-                className="flex h-11 w-11 items-center justify-center rounded-full border border-white/10 text-zinc-300 hover:bg-white/10 hover:text-white"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <div className="rounded-xl border border-white/10 bg-[#15151B] p-4">
-                <div className="flex items-start gap-3">
-                  {readiness?.pipSupported && readiness?.pipAllowed ? (
-                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
-                  ) : (
-                    <PictureInPicture2 className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
-                  )}
-                  <div>
-                    <p className="text-sm font-medium text-[#FAFAFA]">Mini Window (Picture-in-Picture)</p>
-                    <p className="text-xs text-zinc-400">
-                      {!readiness?.pipSupported
-                        ? 'Unavailable on this Android device'
-                        : readiness.pipAllowed
-                          ? 'On · Floats over Reddit and other apps'
-                          : 'Off · Allow this to listen while reading Reddit'}
-                    </p>
-                  </div>
-                </div>
-                {readiness?.pipSupported && (
-                  <button
-                    type="button"
-                    onClick={() => openAndroidPipSettings()}
-                    className="mt-3 min-h-[44px] w-full rounded-xl border border-white/15 bg-white/10 px-4 text-sm font-medium text-white hover:bg-white/15"
-                  >
-                    {readiness.pipAllowed ? 'Mini Window Settings' : 'Allow Mini Window'}
-                  </button>
-                )}
-              </div>
-
-              <div className="rounded-xl border border-white/10 bg-[#15151B] p-4">
-                <div className="flex items-start gap-3">
-                  {readiness?.notificationsEnabled ? (
-                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
-                  ) : (
-                    <Bell className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
-                  )}
-                  <div>
-                    <p className="text-sm font-medium text-[#FAFAFA]">Notifications</p>
-                    <p className="text-xs text-zinc-400">
-                      {readiness?.notificationsEnabled
-                        ? 'On · Lock-screen controls enabled'
-                        : 'Off · Required for lock-screen controls'}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => openAndroidNotificationSettings()}
-                  className="mt-3 min-h-[44px] w-full rounded-xl border border-white/15 bg-white/10 px-4 text-sm font-medium text-white hover:bg-white/15"
-                >
-                  {readiness?.notificationsEnabled ? 'Open Settings' : 'Allow Notifications'}
-                </button>
-              </div>
-
-              <div className="rounded-xl border border-white/10 bg-[#15151B] p-4">
-                <div className="flex items-start gap-3">
-                  {readiness?.batteryUnrestricted ? (
-                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
-                  ) : (
-                    <BatteryCharging className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
-                  )}
-                  <div>
-                    <p className="text-sm font-medium text-[#FAFAFA]">Battery Usage</p>
-                    <p className="text-xs text-zinc-400">
-                      {readiness?.batteryUnrestricted
-                        ? 'Unrestricted · Protected from sleep'
-                        : 'Optimized · Phone may stop background audio'}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => requestAndroidUnrestrictedBattery()}
-                  className="mt-3 min-h-[44px] w-full rounded-xl border border-white/15 bg-white/10 px-4 text-sm font-medium text-white hover:bg-white/15"
-                >
-                  {readiness?.batteryUnrestricted ? 'Battery Settings' : 'Set Unrestricted'}
-                </button>
-              </div>
-
-              <p className="rounded-xl border border-white/[0.08] bg-black/40 p-3 text-xs leading-relaxed text-zinc-300">
-                <strong>Using other apps (Reddit, Messages, etc.):</strong> Swipe home while playing
-                or tap <strong>Mini</strong> in the top bar to float Noctune as a{' '}
-                <strong>Mini Window</strong> with Previous, Play/Pause, and Next controls.
-                Split-screen with Reddit is also supported.
-                <br />
-                <br />
-                <strong>Screen off in your pocket:</strong> Use{' '}
-                <strong>Lock Screen (Black OLED)</strong> above for YouTube, or play imported and
-                recorded files for physical power-button screen-off audio.
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Android-only Background Permissions Modal */}
+      <BackgroundPermissionsModal
+        open={setupOpen && hasNativeAndroid}
+        onClose={() => {
+          setSetupOpen(false);
+          refreshReadiness();
+        }}
+      />
     </div>
   );
 }

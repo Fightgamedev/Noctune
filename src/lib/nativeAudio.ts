@@ -12,6 +12,7 @@ interface NoctuneNativeBridge {
   isBatteryUnrestricted?: () => boolean;
   getAppVersion?: () => string;
   openNotificationSettings?: () => void;
+  requestNotificationPermission?: () => void;
   requestUnrestrictedBattery?: () => void;
 }
 
@@ -70,6 +71,19 @@ export function getAndroidReadiness(): AndroidReadinessStatus | null {
 export function openAndroidNotificationSettings(): void {
   try {
     getNativeBridge()?.openNotificationSettings?.();
+  } catch {
+    // Ignore when bridge is unavailable
+  }
+}
+
+export function requestAndroidNotificationPermission(): void {
+  try {
+    const bridge = getNativeBridge();
+    if (typeof bridge?.requestNotificationPermission === 'function') {
+      bridge.requestNotificationPermission();
+    } else {
+      bridge?.openNotificationSettings?.();
+    }
   } catch {
     // Ignore when bridge is unavailable
   }
@@ -178,6 +192,12 @@ export function subscribeNativePipError(onError: (message: string) => void): () 
   };
   window.addEventListener('noctune-pip-error', listener);
   return () => window.removeEventListener('noctune-pip-error', listener);
+}
+
+export function subscribeNativePermissionsUpdated(onUpdate: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener('noctune-permissions-updated', onUpdate);
+  return () => window.removeEventListener('noctune-permissions-updated', onUpdate);
 }
 
 export function subscribeNativeMediaControls(handlers: {

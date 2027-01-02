@@ -119,7 +119,7 @@ jobs:
           mkdir -p android/app/src/main/java/com/noctune/player
           mkdir -p android/app/src/main/res/layout
 
-          cat <<'EOF' > android/app/src/main/res/layout/capacitor_bridge_layout_main.xml
+          cat <<'EOF' > android/app/src/main/res/layout/bridge_layout_main.xml
           <?xml version="1.0" encoding="utf-8"?>
           <androidx.coordinatorlayout.widget.CoordinatorLayout
               xmlns:android="http://schemas.android.com/apk/res/android"
@@ -133,6 +133,11 @@ jobs:
 
           </androidx.coordinatorlayout.widget.CoordinatorLayout>
           EOF
+
+          cp android/app/src/main/res/layout/bridge_layout_main.xml android/app/src/main/res/layout/capacitor_bridge_layout_main.xml
+
+          echo "Capacitor BridgeActivity layout reference:"
+          grep -rn 'bridge_layout_main' node_modules/@capacitor/android/capacitor/src/main/ || true
 
           cat <<'EOF' > android/app/src/main/java/com/noctune/player/KeepAliveWebView.java
           package com.noctune.player;
@@ -619,6 +624,11 @@ jobs:
                       wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
                   }
                   wv.addJavascriptInterface(new NoctuneBridge(), "NoctuneNative");
+                  if (wv instanceof KeepAliveWebView) {
+                      lastPipEvent = "Ready (KeepAlive active)";
+                  } else {
+                      lastPipEvent = "Warning: stock WebView (" + wv.getClass().getSimpleName() + ")";
+                  }
               }
 
               private void registerControlReceiver() {
@@ -633,12 +643,44 @@ jobs:
                   receiverRegistered = true;
               }
 
+              private void promptNotificationsOrSettings() {
+                  if (Build.VERSION.SDK_INT >= 33
+                      && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                          != PackageManager.PERMISSION_GRANTED) {
+                      boolean askedBefore = getSharedPreferences("noctune_prefs", MODE_PRIVATE)
+                          .getBoolean("asked_notifications", false);
+                      boolean canShowDialog =
+                          !askedBefore
+                              || ActivityCompat.shouldShowRequestPermissionRationale(
+                                  this,
+                                  Manifest.permission.POST_NOTIFICATIONS
+                              );
+                      if (canShowDialog) {
+                          getSharedPreferences("noctune_prefs", MODE_PRIVATE)
+                              .edit()
+                              .putBoolean("asked_notifications", true)
+                              .apply();
+                          ActivityCompat.requestPermissions(
+                              this,
+                              new String[] {Manifest.permission.POST_NOTIFICATIONS},
+                              REQ_NOTIFICATIONS
+                          );
+                          return;
+                      }
+                  }
+                  openNotificationSettingsScreen();
+              }
+
               private void requestNotificationPermissionIfNeeded() {
                   if (Build.VERSION.SDK_INT >= 33) {
                       if (
                           ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
                               != PackageManager.PERMISSION_GRANTED
                       ) {
+                          getSharedPreferences("noctune_prefs", MODE_PRIVATE)
+                              .edit()
+                              .putBoolean("asked_notifications", true)
+                              .apply();
                           ActivityCompat.requestPermissions(
                               this,
                               new String[] {Manifest.permission.POST_NOTIFICATIONS},
@@ -646,6 +688,22 @@ jobs:
                           );
                       }
                   }
+              }
+
+              @Override
+              public void onRequestPermissionsResult(
+                  int requestCode,
+                  String[] permissions,
+                  int[] grantResults
+              ) {
+                  super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+                  runOnUiThread(() -> {
+                      if (getBridge() == null || getBridge().getWebView() == null) return;
+                      getBridge().getWebView().evaluateJavascript(
+                          "window.dispatchEvent(new CustomEvent('noctune-permissions-updated'));",
+                          null
+                      );
+                  });
               }
 
               private void dispatchJsControl(final String command) {
@@ -1148,6 +1206,11 @@ jobs:
                   @JavascriptInterface
                   public void openNotificationSettings() {
                       runOnUiThread(MainActivity.this::openNotificationSettingsScreen);
+                  }
+
+                  @JavascriptInterface
+                  public void requestNotificationPermission() {
+                      runOnUiThread(MainActivity.this::promptNotificationsOrSettings);
                   }
 
                   @JavascriptInterface

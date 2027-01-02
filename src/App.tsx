@@ -16,6 +16,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {BackgroundPermissionsModal} from './components/BackgroundPermissionsModal';
 import {CoverArt} from './components/CoverArt';
 import {DesktopCaptureBanner} from './components/DesktopCaptureBanner';
 import {DownloadsView} from './components/DownloadsView';
@@ -80,6 +81,9 @@ import {
 } from './lib/api';
 import {
   enterNativePip,
+  getAndroidReadiness,
+  isNativeAndroidBridgeAvailable,
+  isNativePipAllowed,
   isNativePipSupported,
   subscribeNativeMediaControls,
   subscribeNativePipError,
@@ -164,6 +168,9 @@ export default function App() {
   const [pocketModeOpen, setPocketModeOpen] = useState<boolean>(false);
   const [isInPip, setIsInPip] = useState<boolean>(false);
   const [pipSupported] = useState<boolean>(() => isNativePipSupported());
+  const [permPromptOpen, setPermPromptOpen] = useState<boolean>(false);
+  const [permPromptAuto, setPermPromptAuto] = useState<boolean>(false);
+  const [permPromptReason, setPermPromptReason] = useState<string | null>(null);
   const [pickerTrack, setPickerTrack] = useState<Track | null>(null);
   const [editingTrack, setEditingTrack] = useState<Track | null>(null);
   const [trimTarget, setTrimTarget] = useState<TrimModalTarget | null>(null);
@@ -954,6 +961,57 @@ export default function App() {
   const ytEnsurePlayingRef = useRef(ytPlayer.ensurePlaying);
   ytEnsurePlayingRef.current = ytPlayer.ensurePlaying;
 
+  // Auto-prompt once on Android APK launch when any background playback permission is still missing
+  useEffect(() => {
+    if (!isNativeAndroidBridgeAvailable()) return;
+    const status = getAndroidReadiness();
+    if (!status) return;
+    const missingKey = [
+      !status.notificationsEnabled ? 'n' : '',
+      !status.batteryUnrestricted ? 'b' : '',
+      status.pipSupported && !status.pipAllowed ? 'p' : '',
+    ]
+      .filter(Boolean)
+      .join('');
+    if (!missingKey) return;
+    try {
+      if (window.localStorage.getItem('noctune_bg_perm_dismissed_v1') === missingKey) {
+        return;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    const timer = window.setTimeout(() => {
+      setPermPromptAuto(true);
+      setPermPromptReason(null);
+      setPermPromptOpen(true);
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const handleDismissPermPrompt = useCallback(() => {
+    const status = getAndroidReadiness();
+    if (status) {
+      const missingKey = [
+        !status.notificationsEnabled ? 'n' : '',
+        !status.batteryUnrestricted ? 'b' : '',
+        status.pipSupported && !status.pipAllowed ? 'p' : '',
+      ]
+        .filter(Boolean)
+        .join('');
+      if (missingKey) {
+        try {
+          window.localStorage.setItem('noctune_bg_perm_dismissed_v1', missingKey);
+        } catch {
+          // Ignore storage errors
+        }
+      }
+    }
+    setPermPromptOpen(false);
+    setPermPromptAuto(false);
+    setPermPromptReason(null);
+  }, []);
+
   // Listen for Android Picture-in-Picture mode transitions (multitasking with Reddit/other apps)
   useEffect(() => {
     const unsubscribeMode = subscribeNativePipMode((pipActive) => {
@@ -961,10 +1019,16 @@ export default function App() {
       if (pipActive) {
         setPocketModeOpen(false);
         setMobilePlayerOpen(false);
+        setPermPromptOpen(false);
       }
     });
     const unsubscribeError = subscribeNativePipError((msg) => {
       pushToast(msg, 'error');
+      if (isNativeAndroidBridgeAvailable()) {
+        setPermPromptAuto(false);
+        setPermPromptReason(msg);
+        setPermPromptOpen(true);
+      }
     });
     return () => {
       unsubscribeMode();
@@ -1543,7 +1607,17 @@ export default function App() {
             {pipSupported && activeTrack && (
               <button
                 type="button"
-                onClick={() => enterNativePip()}
+                onClick={() => {
+                  if (!isNativePipAllowed()) {
+                    setPermPromptAuto(false);
+                    setPermPromptReason(
+                      'Turn on Mini Window (Picture-in-Picture) below so Noctune floats over Reddit and keeps playing.'
+                    );
+                    setPermPromptOpen(true);
+                    return;
+                  }
+                  enterNativePip();
+                }}
                 aria-label="Open Mini Window"
                 title="Float Mini Window to read other apps while listening"
                 className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.09] whitespace-nowrap shrink-0"
@@ -1990,6 +2064,19 @@ export default function App() {
         onPrev={handlePrev}
         onNext={handleNext}
         onClose={() => setPocketModeOpen(false)}
+      />
+
+      {/* Guided Android Background Permissions Prompt */}
+      <BackgroundPermissionsModal
+        open={permPromptOpen}
+        autoPrompt={permPromptAuto}
+        reasonMessage={permPromptReason}
+        onClose={() => {
+          setPermPromptOpen(false);
+          setPermPromptAuto(false);
+          setPermPromptReason(null);
+        }}
+        onDismissForNow={handleDismissPermPrompt}
       />
 
       {/* Playlist Picker Modal */}
