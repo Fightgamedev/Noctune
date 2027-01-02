@@ -200,6 +200,12 @@ export function subscribeNativePermissionsUpdated(onUpdate: () => void): () => v
   return () => window.removeEventListener('noctune-permissions-updated', onUpdate);
 }
 
+export function subscribeNativeBridgeReady(onReady: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener('noctune-bridge-ready', onReady);
+  return () => window.removeEventListener('noctune-bridge-ready', onReady);
+}
+
 export function subscribeNativeMediaControls(handlers: {
   onPlay: () => void;
   onPause: () => void;

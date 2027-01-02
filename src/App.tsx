@@ -85,6 +85,7 @@ import {
   isNativeAndroidBridgeAvailable,
   isNativePipAllowed,
   isNativePipSupported,
+  subscribeNativeBridgeReady,
   subscribeNativeMediaControls,
   subscribeNativePipError,
   subscribeNativePipMode,
@@ -167,7 +168,7 @@ export default function App() {
   const [mobilePlayerOpen, setMobilePlayerOpen] = useState<boolean>(false);
   const [pocketModeOpen, setPocketModeOpen] = useState<boolean>(false);
   const [isInPip, setIsInPip] = useState<boolean>(false);
-  const [pipSupported] = useState<boolean>(() => isNativePipSupported());
+  const [pipSupported, setPipSupported] = useState<boolean>(() => isNativePipSupported());
   const [permPromptOpen, setPermPromptOpen] = useState<boolean>(false);
   const [permPromptAuto, setPermPromptAuto] = useState<boolean>(false);
   const [permPromptReason, setPermPromptReason] = useState<string | null>(null);
@@ -963,30 +964,47 @@ export default function App() {
 
   // Auto-prompt once on Android APK launch when any background playback permission is still missing
   useEffect(() => {
-    if (!isNativeAndroidBridgeAvailable()) return;
-    const status = getAndroidReadiness();
-    if (!status) return;
-    const missingKey = [
-      !status.notificationsEnabled ? 'n' : '',
-      !status.batteryUnrestricted ? 'b' : '',
-      status.pipSupported && !status.pipAllowed ? 'p' : '',
-    ]
-      .filter(Boolean)
-      .join('');
-    if (!missingKey) return;
-    try {
-      if (window.localStorage.getItem('noctune_bg_perm_dismissed_v1') === missingKey) {
-        return;
+    let promptTimer: number | null = null;
+    let prompted = false;
+
+    const checkBridgeAndPrompt = () => {
+      if (!isNativeAndroidBridgeAvailable()) return;
+      setPipSupported(isNativePipSupported());
+      if (prompted) return;
+      const status = getAndroidReadiness();
+      if (!status) return;
+      const missingKey = [
+        !status.notificationsEnabled ? 'n' : '',
+        !status.batteryUnrestricted ? 'b' : '',
+        status.pipSupported && !status.pipAllowed ? 'p' : '',
+      ]
+        .filter(Boolean)
+        .join('');
+      if (!missingKey) return;
+      try {
+        if (window.localStorage.getItem('noctune_bg_perm_dismissed_v1') === missingKey) {
+          return;
+        }
+      } catch {
+        // Ignore storage errors
       }
-    } catch {
-      // Ignore storage errors
-    }
-    const timer = window.setTimeout(() => {
-      setPermPromptAuto(true);
-      setPermPromptReason(null);
-      setPermPromptOpen(true);
-    }, 700);
-    return () => window.clearTimeout(timer);
+      prompted = true;
+      promptTimer = window.setTimeout(() => {
+        setPermPromptAuto(true);
+        setPermPromptReason(null);
+        setPermPromptOpen(true);
+      }, 600);
+    };
+
+    checkBridgeAndPrompt();
+    const unsubReady = subscribeNativeBridgeReady(checkBridgeAndPrompt);
+    const retryTimer = window.setTimeout(checkBridgeAndPrompt, 450);
+
+    return () => {
+      unsubReady();
+      window.clearTimeout(retryTimer);
+      if (promptTimer !== null) window.clearTimeout(promptTimer);
+    };
   }, []);
 
   const handleDismissPermPrompt = useCallback(() => {
