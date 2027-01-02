@@ -1033,6 +1033,32 @@ export default function App() {
     setPermPromptReason(null);
   }, []);
 
+  const handleOpenMiniWindow = useCallback(() => {
+    if (!activeTrack) {
+      pushToast('Play a song first, then tap Mini.', 'default');
+      return;
+    }
+    if (!isNativeAndroidBridgeAvailable()) {
+      pushToast('Mini Screen works in the Noctune Android APK (or use split-screen).', 'default');
+      return;
+    }
+    if (!pipSupported && !isNativePipSupported()) {
+      pushToast('Mini Screen (Picture-in-Picture) is not supported on this device.', 'error');
+      return;
+    }
+    if (!isNativePipAllowed()) {
+      setPermPromptAuto(false);
+      setPermPromptReason(
+        'Turn on Mini Window (Picture-in-Picture) below so Noctune floats over Reddit and keeps playing.'
+      );
+      setPermPromptOpen(true);
+      return;
+    }
+    setMobilePlayerOpen(false);
+    setPocketModeOpen(false);
+    enterNativePip();
+  }, [activeTrack, pipSupported, pushToast]);
+
   // Listen for Android Picture-in-Picture mode transitions (multitasking with Reddit/other apps)
   useEffect(() => {
     const unsubscribeMode = subscribeNativePipMode((pipActive) => {
@@ -1630,35 +1656,24 @@ export default function App() {
 
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton />
-            {pipSupported && activeTrack && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (!isNativePipAllowed()) {
-                    setPermPromptAuto(false);
-                    setPermPromptReason(
-                      'Turn on Mini Window (Picture-in-Picture) below so Noctune floats over Reddit and keeps playing.'
-                    );
-                    setPermPromptOpen(true);
-                    return;
-                  }
-                  enterNativePip();
-                }}
-                aria-label="Open Mini Window"
-                title="Float Mini Window to read other apps while listening"
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.09] whitespace-nowrap shrink-0"
-              >
-                <PictureInPicture2 className="h-3.5 w-3.5 text-zinc-200" />
-                <span>Mini</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={handleOpenMiniWindow}
+              aria-label="Open Mini Window"
+              title="Float Mini Window to read other apps while listening"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.09] whitespace-nowrap shrink-0"
+            >
+              <PictureInPicture2 className="h-3.5 w-3.5 text-zinc-200" />
+              <span>Mini</span>
+            </button>
             <button
               type="button"
               onClick={() => setPocketModeOpen(true)}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.09] whitespace-nowrap shrink-0"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 sm:px-3 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.09] whitespace-nowrap shrink-0"
             >
               <Moon className="h-3.5 w-3.5 text-rose-400" />
-              <span>Pocket Mode</span>
+              <span className="sm:hidden">Pocket</span>
+              <span className="hidden sm:inline">Pocket Mode</span>
             </button>
           </div>
         </div>
@@ -1919,6 +1934,7 @@ export default function App() {
           onRecordFromStart={(t) => void handleRecordAndPlay(t)}
           onStopRecording={recorder.stop}
           onOpenPocketMode={() => setPocketModeOpen(true)}
+          onOpenMiniWindow={handleOpenMiniWindow}
         />
       </div>
 
@@ -2069,6 +2085,7 @@ export default function App() {
           setMobilePlayerOpen(false);
           setPocketModeOpen(true);
         }}
+        onOpenMiniWindow={handleOpenMiniWindow}
       />
 
       {/* OLED Pure-Black Wake Lock Pocket Mode */}

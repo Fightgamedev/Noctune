@@ -11,6 +11,7 @@ import {
   Moon,
   Pause,
   Pencil,
+  PictureInPicture2,
   Play,
   Repeat,
   Repeat1,
@@ -82,6 +83,7 @@ interface PlayerStageProps {
   onRecordFromStart: (track: Track) => void;
   onStopRecording: () => void;
   onOpenPocketMode: () => void;
+  onOpenMiniWindow?: () => void;
 }
 
 const SPEED_STEPS = [0.75, 1, 1.25, 1.5, 2];
@@ -141,6 +143,7 @@ export function PlayerStage({
   onRecordFromStart,
   onStopRecording,
   onOpenPocketMode,
+  onOpenMiniWindow,
 }: PlayerStageProps) {
   const [subTab, setSubTab] = useState<'controls' | 'sound' | 'queue'>('controls');
   const [dragY, setDragY] = useState(0);
@@ -490,14 +493,26 @@ export function PlayerStage({
                 <span className="truncate">{playbackLine}</span>
               </div>
 
-              <button
-                type="button"
-                onClick={onOpenPocketMode}
-                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.05] px-3 py-1 text-[11px] font-medium text-zinc-200 transition-colors hover:bg-white/[0.1] whitespace-nowrap"
-              >
-                <Moon className="h-3 w-3" />
-                <span>Pocket Mode</span>
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                {onOpenMiniWindow && (
+                  <button
+                    type="button"
+                    onClick={onOpenMiniWindow}
+                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition-colors hover:bg-white/[0.1] whitespace-nowrap"
+                  >
+                    <PictureInPicture2 className="h-3 w-3" />
+                    <span>Mini</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onOpenPocketMode}
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.05] px-3 py-1 text-[11px] font-medium text-zinc-200 transition-colors hover:bg-white/[0.1] whitespace-nowrap"
+                >
+                  <Moon className="h-3 w-3" />
+                  <span>Pocket Mode</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
