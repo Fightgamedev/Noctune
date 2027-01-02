@@ -14,10 +14,14 @@ interface NoctuneNativeBridge {
   openNotificationSettings?: () => void;
   requestNotificationPermission?: () => void;
   requestUnrestrictedBattery?: () => void;
+  isMicrophoneGranted?: () => boolean;
+  requestMicrophonePermission?: () => void;
+  openAppSettings?: () => void;
 }
 
 export interface AndroidReadinessStatus {
   buildVersion: string;
+  microphoneGranted: boolean;
   notificationsEnabled: boolean;
   batteryUnrestricted: boolean;
   pipSupported: boolean;
@@ -46,6 +50,7 @@ export function getAndroidReadiness(): AndroidReadinessStatus | null {
     const pipSupported = Boolean(bridge.isPipSupported?.());
     return {
       buildVersion: bridge.getAppVersion?.() || envVersion,
+      microphoneGranted: Boolean(bridge.isMicrophoneGranted?.()),
       notificationsEnabled: Boolean(bridge.areNotificationsEnabled?.()),
       batteryUnrestricted: Boolean(bridge.isBatteryUnrestricted?.()),
       pipSupported,
@@ -59,6 +64,7 @@ export function getAndroidReadiness(): AndroidReadinessStatus | null {
   } catch {
     return {
       buildVersion: envVersion,
+      microphoneGranted: false,
       notificationsEnabled: false,
       batteryUnrestricted: false,
       pipSupported: false,
@@ -118,6 +124,35 @@ export function openAndroidPipSettings(): void {
 export function requestAndroidUnrestrictedBattery(): void {
   try {
     getNativeBridge()?.requestUnrestrictedBattery?.();
+  } catch {
+    // Ignore when bridge is unavailable
+  }
+}
+
+export function isNativeMicrophoneGranted(): boolean {
+  try {
+    return Boolean(getNativeBridge()?.isMicrophoneGranted?.());
+  } catch {
+    return false;
+  }
+}
+
+export function requestAndroidMicrophonePermission(): void {
+  try {
+    const bridge = getNativeBridge();
+    if (typeof bridge?.requestMicrophonePermission === 'function') {
+      bridge.requestMicrophonePermission();
+    } else {
+      bridge?.openAppSettings?.();
+    }
+  } catch {
+    // Ignore when bridge is unavailable
+  }
+}
+
+export function openAndroidAppSettings(): void {
+  try {
+    getNativeBridge()?.openAppSettings?.();
   } catch {
     // Ignore when bridge is unavailable
   }

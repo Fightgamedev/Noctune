@@ -22,6 +22,7 @@ interface BackgroundPermissionsModalProps {
   open: boolean;
   onClose: () => void;
   onDismissForNow?: () => void;
+  onOpenAllSettings?: () => void;
   autoPrompt?: boolean;
   reasonMessage?: string | null;
 }
@@ -30,6 +31,7 @@ export function BackgroundPermissionsModal({
   open,
   onClose,
   onDismissForNow,
+  onOpenAllSettings,
   autoPrompt = false,
   reasonMessage = null,
 }: BackgroundPermissionsModalProps) {
@@ -248,11 +250,24 @@ export function BackgroundPermissionsModal({
           or play imported/recorded tracks for power-button screen-off audio.
         </p>
 
+        {onOpenAllSettings && (
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenAllSettings();
+            }}
+            className="mt-3 min-h-[42px] w-full rounded-xl border border-white/15 bg-white/[0.04] text-xs font-medium text-zinc-200 hover:bg-white/[0.1]"
+          >
+            Review all permissions in Settings (includes Microphone)
+          </button>
+        )}
+
         {autoPrompt && !allGranted && onDismissForNow && (
           <button
             type="button"
             onClick={onDismissForNow}
-            className="mt-3 min-h-[42px] w-full rounded-xl border border-white/10 text-xs font-medium text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200"
+            className="mt-2.5 min-h-[42px] w-full rounded-xl border border-white/10 text-xs font-medium text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200"
           >
             Not now
           </button>

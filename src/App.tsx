@@ -12,6 +12,7 @@ import {
   PictureInPicture2,
   Play,
   Search,
+  Settings,
   SkipForward,
   WifiOff,
 } from 'lucide-react';
@@ -27,6 +28,7 @@ import {PlaylistsView} from './components/PlaylistsView';
 import {PocketModeOverlay} from './components/PocketModeOverlay';
 import {PWAInstallButton} from './components/PWAInstallButton';
 import {RecordView} from './components/RecordView';
+import {SettingsModal} from './components/SettingsModal';
 import {TrackEditModal} from './components/TrackEditModal';
 import {TransferModal} from './components/TransferModal';
 import {WaveformTrimModal, type TrimModalTarget} from './components/WaveformTrimModal';
@@ -174,6 +176,7 @@ export default function App() {
   const [permPromptOpen, setPermPromptOpen] = useState<boolean>(false);
   const [permPromptAuto, setPermPromptAuto] = useState<boolean>(false);
   const [permPromptReason, setPermPromptReason] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [pickerTrack, setPickerTrack] = useState<Track | null>(null);
   const [editingTrack, setEditingTrack] = useState<Track | null>(null);
   const [trimTarget, setTrimTarget] = useState<TrimModalTarget | null>(null);
@@ -1067,6 +1070,7 @@ export default function App() {
         setPocketModeOpen(false);
         setMobilePlayerOpen(false);
         setPermPromptOpen(false);
+        setSettingsOpen(false);
       }
     });
     const unsubscribeError = subscribeNativePipError((msg) => {
@@ -1613,16 +1617,16 @@ export default function App() {
 
       {/* Clean 3-Zone Top Bar (sticky desktop, non-sticky mobile to keep mobile sticky <= 15%) */}
       <header className="relative z-20 border-b border-white/[0.06] bg-[#050507]/90 pt-safe backdrop-blur-md lg:sticky lg:top-0">
-        <div className="mx-auto flex h-[56px] max-w-[1280px] items-center justify-between gap-4 px-4 sm:gap-8 sm:px-6 lg:h-[60px] lg:px-8">
+        <div className="mx-auto flex h-[56px] max-w-[1280px] items-center justify-between gap-2 px-3 sm:gap-8 sm:px-6 lg:h-[60px] lg:px-8">
           <button
             type="button"
             onClick={() => setView('listen')}
-            className="inline-flex items-baseline gap-2 whitespace-nowrap shrink-0"
+            className="inline-flex items-baseline gap-1.5 sm:gap-2 whitespace-nowrap shrink-0"
           >
-            <span className="font-display text-lg font-bold tracking-tight text-[#FAFAFA]">
+            <span className="font-display text-[17px] sm:text-lg font-bold tracking-tight text-[#FAFAFA]">
               Noctune
             </span>
-            <span className="font-mono text-[11px] font-medium text-zinc-400">
+            <span className="font-mono text-[10px] sm:text-[11px] font-medium text-zinc-400">
               {appVersion}
             </span>
           </button>
@@ -1654,14 +1658,14 @@ export default function App() {
             })}
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <PWAInstallButton />
             <button
               type="button"
               onClick={handleOpenMiniWindow}
               aria-label="Open Mini Window"
               title="Float Mini Window to read other apps while listening"
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.09] whitespace-nowrap shrink-0"
+              className="inline-flex min-h-[38px] items-center gap-1 sm:gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.09] whitespace-nowrap shrink-0"
             >
               <PictureInPicture2 className="h-3.5 w-3.5 text-zinc-200" />
               <span>Mini</span>
@@ -1669,11 +1673,21 @@ export default function App() {
             <button
               type="button"
               onClick={() => setPocketModeOpen(true)}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 sm:px-3 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.09] whitespace-nowrap shrink-0"
+              aria-label="Open Pocket Mode"
+              className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2 min-[380px]:px-2.5 sm:px-3 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.09] whitespace-nowrap shrink-0"
             >
               <Moon className="h-3.5 w-3.5 text-rose-400" />
-              <span className="sm:hidden">Pocket</span>
+              <span className="hidden min-[380px]:inline sm:hidden">Pocket</span>
               <span className="hidden sm:inline">Pocket Mode</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              aria-label="Settings and Permissions"
+              title="Settings & Permissions"
+              className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-zinc-200 transition-colors hover:bg-white/[0.09] hover:text-white shrink-0"
+            >
+              <Settings className="h-4 w-4" />
             </button>
           </div>
         </div>
@@ -2120,6 +2134,18 @@ export default function App() {
           setPermPromptReason(null);
         }}
         onDismissForNow={handleDismissPermPrompt}
+        onOpenAllSettings={() => setSettingsOpen(true)}
+      />
+
+      {/* Full Settings & All-Permissions Review Screen */}
+      <SettingsModal
+        open={settingsOpen}
+        appVersion={appVersion}
+        activeTrack={activeTrack}
+        onClose={() => setSettingsOpen(false)}
+        onOpenMiniWindow={handleOpenMiniWindow}
+        onOpenRecorder={() => setView('record')}
+        onToast={pushToast}
       />
 
       {/* Playlist Picker Modal */}
